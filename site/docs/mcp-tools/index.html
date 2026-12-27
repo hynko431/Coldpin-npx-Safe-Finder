@@ -5,19 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none';">
   <meta name="referrer" content="no-referrer">
-  <title>7 MCP Tools, Resources &amp; Prompts — Coldpin Docs (v1.6.2)</title>
-  <meta name="description" content="Complete live-synced reference for Coldpin&#39;s 7 read-only MCP tools, 2 resources, 1 resource template, 2 prompts, and SHA-256 rug-pull schema pin.">
+  <title>7 MCP Tools, Resources &amp; Prompts — Coldpin Docs (v1.7.0)</title>
+  <meta name="description" content="Complete live-synced reference for Coldpin&#39;s 7 read-only MCP tools, 3 resources (including coldpin://session/report-index), 1 resource template, 2 prompts, initialize.instructions (822 chars), and SHA-256 rug-pull schema pin.">
   <link rel="canonical" href="https://coldpin-docs.pages.dev/docs/mcp-tools/">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Coldpin Documentation">
-  <meta property="og:title" content="7 MCP Tools, Resources &amp; Prompts — Coldpin Docs (v1.6.2)">
-  <meta property="og:description" content="Complete live-synced reference for Coldpin&#39;s 7 read-only MCP tools, 2 resources, 1 resource template, 2 prompts, and SHA-256 rug-pull schema pin.">
+  <meta property="og:title" content="7 MCP Tools, Resources &amp; Prompts — Coldpin Docs (v1.7.0)">
+  <meta property="og:description" content="Complete live-synced reference for Coldpin&#39;s 7 read-only MCP tools, 3 resources (including coldpin://session/report-index), 1 resource template, 2 prompts, initialize.instructions (822 chars), and SHA-256 rug-pull schema pin.">
   <meta property="og:url" content="https://coldpin-docs.pages.dev/docs/mcp-tools/">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="7 MCP Tools, Resources &amp; Prompts — Coldpin Docs (v1.6.2)">
-  <meta name="twitter:description" content="Complete live-synced reference for Coldpin&#39;s 7 read-only MCP tools, 2 resources, 1 resource template, 2 prompts, and SHA-256 rug-pull schema pin.">
+  <meta name="twitter:title" content="7 MCP Tools, Resources &amp; Prompts — Coldpin Docs (v1.7.0)">
+  <meta name="twitter:description" content="Complete live-synced reference for Coldpin&#39;s 7 read-only MCP tools, 3 resources (including coldpin://session/report-index), 1 resource template, 2 prompts, initialize.instructions (822 chars), and SHA-256 rug-pull schema pin.">
   <link rel="icon" type="image/svg+xml" href="../../icon.svg">
-  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"7 MCP Tools, Resources & Prompts","description":"Complete live-synced reference for Coldpin's 7 read-only MCP tools, 2 resources, 1 resource template, 2 prompts, and SHA-256 rug-pull schema pin.","url":"https://coldpin-docs.pages.dev/docs/mcp-tools/","inLanguage":"en","version":"1.6.2","dateModified":"2026-11-26","author":{"@type":"Person","name":"hynko431","url":"https://github.com/hynko431"},"isPartOf":{"@type":"WebSite","name":"Coldpin Documentation","url":"https://coldpin-docs.pages.dev/"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Coldpin Docs","item":"https://coldpin-docs.pages.dev/"},{"@type":"ListItem","position":2,"name":"MCP & CLI","item":"https://coldpin-docs.pages.dev/docs/mcp-tools/"},{"@type":"ListItem","position":3,"name":"7 MCP Tools","item":"https://coldpin-docs.pages.dev/docs/mcp-tools/"}]}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"7 MCP Tools, Resources & Prompts","description":"Complete live-synced reference for Coldpin's 7 read-only MCP tools, 3 resources (including coldpin://session/report-index), 1 resource template, 2 prompts, initialize.instructions (822 chars), and SHA-256 rug-pull schema pin.","url":"https://coldpin-docs.pages.dev/docs/mcp-tools/","inLanguage":"en","version":"1.7.0","dateModified":"2026-12-27","author":{"@type":"Person","name":"hynko431","url":"https://github.com/hynko431"},"isPartOf":{"@type":"WebSite","name":"Coldpin Documentation","url":"https://coldpin-docs.pages.dev/"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Coldpin Docs","item":"https://coldpin-docs.pages.dev/"},{"@type":"ListItem","position":2,"name":"MCP & CLI","item":"https://coldpin-docs.pages.dev/docs/mcp-tools/"},{"@type":"ListItem","position":3,"name":"7 MCP Tools","item":"https://coldpin-docs.pages.dev/docs/mcp-tools/"}]}]}</script>
   <script src="../../theme-init.js"></script>
   <link rel="stylesheet" href="../../styles.css">
   <script src="../../hook-eval.js" defer></script>
@@ -29,7 +29,7 @@
 
 <div class="announcement-bar" id="announcement-bar" role="region" aria-label="Release announcement">
   <div class="announcement-inner">
-    <span class="announcement-pill">v1.6.2</span>
+    <span class="announcement-pill">v1.7.0</span>
     <span class="announcement-text">Phase E live: self-hosted Streamable HTTP MCP, inline SEP-1865 MCP App &amp; weekly sidecar. <a href="../../docs/enterprise-http/">Read the guide</a></span>
     <button type="button" class="announcement-dismiss" id="announcement-dismiss" aria-label="Dismiss announcement">×</button>
   </div>
@@ -42,7 +42,7 @@
       <a class="brand-link" href="../../">
         <img src="../../icon.svg" alt="" width="24" height="24">
         <span>Coldpin<span class="brand-name-ext"> Docs</span></span>
-        <span class="brand-version">v1.6.2</span>
+        <span class="brand-version">v1.7.0</span>
       </a>
     </div>
 
@@ -58,7 +58,7 @@
         <button type="button" class="theme-opt" data-theme-set="dark" aria-pressed="false">Dark</button>
       </div>
 
-      <a class="header-ext" href="https://github.com/hynko431/Coldpin-npx-Safe-Finder/releases/tag/v1.6.2" rel="noopener noreferrer">Release</a>
+      <a class="header-ext" href="https://github.com/hynko431/Coldpin-npx-Safe-Finder/releases/tag/v1.7.0" rel="noopener noreferrer">Release</a>
       <a class="header-ext" href="https://npmjs.com/package/coldpin" rel="noopener noreferrer">npm</a>
       <a class="header-ext" href="https://github.com/hynko431/Coldpin-npx-Safe-Finder" rel="noopener noreferrer">GitHub</a>
     </div>
@@ -138,7 +138,7 @@
 
         <header class="hero-block">
           <h1 class="doc-h1">7 MCP Tools, Resources &amp; Prompts</h1>
-          <p class="doc-lead">Coldpin exposes a static, plain-English MCP catalog (<code>MCP 2025-11-25</code>, <code>2025-06-18</code>, <code>2025-03-26</code>) pinned cryptographically in <code>catalog/mcp-schema-pin.json</code> at <code>1,643 &lt;= 1,800</code> estimated tokens (<code>6,572 chars</code>). Control-plane parameters (<code>policy_path</code>, writable <code>audit_log_path</code>, <code>override_ticket_id</code>) are permanently omitted from tool schemas.</p>
+          <p class="doc-lead">Coldpin exposes a static, plain-English MCP catalog (<code>MCP 2025-11-25</code>, <code>2025-06-18</code>, <code>2025-03-26</code>) with a SHA-256-pinned <code>initialize.instructions</code> string (822 chars ASCII), pinned in <code>catalog/mcp-schema-pin.json</code> at <code>1,906 &lt;= 2,100</code> estimated tokens (<code>7,623 chars</code>). Recover active report IDs after context compaction via <code>coldpin://session/report-index</code> or <code>get_artifact_report(section: &quot;index&quot;)</code>. Control-plane parameters (<code>policy_path</code>, writable <code>audit_log_path</code>, <code>override_ticket_id</code>) are permanently omitted from tool schemas; <code>verify_confusion.private_scopes</code> is additive only.</p>
           <div class="surface-chips-row" aria-label="Available on">
             <span class="surface-chips-label">AVAILABLE ON:</span>
             <span class="surface-chip">Local stdio (lib/mcp.mjs)</span>
@@ -175,13 +175,13 @@
     <table>
       <thead><tr><th scope="col" class="nowrap">Tool Name</th><th scope="col">Description</th><th scope="col">Parameters (* = required)</th><th scope="col" class="nowrap">Posture</th></tr></thead>
       <tbody>
-      <tr><td data-label="Tool Name" class="nowrap"><code>discover_packages</code></td><td data-label="Description">Search npm packages by query, org, creator, or category with slopsquat, cooldown, policy, and OSV preview verdicts.</td><td data-label="Parameters (* = required)"><code>query*, org, creator, category, limit, detail</code></td><td data-label="Posture" class="nowrap">Read-only</td></tr>
-      <tr><td data-label="Tool Name" class="nowrap"><code>inspect_package_artifact</code></td><td data-label="Description">Inspect an npm package or local .tgz cold in memory for taint, lifecycle hooks, Git parity, provenance, and OSV/KEV.</td><td data-label="Parameters (* = required)"><code>package_spec, tarball_path, git_dir, subdir, offline, detail, format</code></td><td data-label="Posture" class="nowrap">Read-only · MCP App Card</td></tr>
-      <tr><td data-label="Tool Name" class="nowrap"><code>resolve_safe_anchor</code></td><td data-label="Description">Walk Git history to locate patient-zero compromise commit and recommend a clean pre-compromise release or alternative.</td><td data-label="Parameters (* = required)"><code>package_name*, git_dir, repo_url, subdir, window, detail</code></td><td data-label="Posture" class="nowrap">Read-only · MCP App Card</td></tr>
-      <tr><td data-label="Tool Name" class="nowrap"><code>verify_confusion</code></td><td data-label="Description">Audit a root-confined package.json and .npmrc for unpinned private scopes or dependency confusion risks (T1195.001).</td><td data-label="Parameters (* = required)"><code>manifest_path, check_public</code></td><td data-label="Posture" class="nowrap">Read-only · MCP App Card</td></tr>
-      <tr><td data-label="Tool Name" class="nowrap"><code>audit_verify</code></td><td data-label="Description">Read-only verification of a root-confined hash-chained Coldpin audit.jsonl log for sequence gaps or tampering.</td><td data-label="Parameters (* = required)"><code>audit_log_path*</code></td><td data-label="Posture" class="nowrap">Read-only</td></tr>
-      <tr><td data-label="Tool Name" class="nowrap"><code>audit_manifest_batch</code></td><td data-label="Description">Batch-screen up to 50 direct dependencies from a root-confined package.json for squats, policy, private scopes, and OSV/KEV.</td><td data-label="Parameters (* = required)"><code>manifest_path, include_dev, max_deps, offline, detail</code></td><td data-label="Posture" class="nowrap">Read-only · MCP App Card</td></tr>
-      <tr><td data-label="Tool Name" class="nowrap"><code>get_artifact_report</code></td><td data-label="Description">Page through a session-scoped Coldpin report section (observations, iocs, unknowns, commits, card, sarif, sbom) by report_id.</td><td data-label="Parameters (* = required)"><code>report_id*, section*, offset, limit</code></td><td data-label="Posture" class="nowrap">Read-only</td></tr>
+      <tr><td data-label="Tool Name" class="nowrap"><code>discover_packages</code></td><td data-label="Description">Search npm metadata for candidates with name-lookalike, release-age, policy, and advisory previews. Read-only; use inspect_package_artifact to scan one package or audit_manifest_batch for package.json.</td><td data-label="Parameters (* = required)"><code>query*, org, creator, category, limit, detail</code></td><td data-label="Posture" class="nowrap">Read-only</td></tr>
+      <tr><td data-label="Tool Name" class="nowrap"><code>inspect_package_artifact</code></td><td data-label="Description">Unpack one npm package or local .tgz in memory without running scripts to check hooks, exfiltration, source parity, provenance, and advisories. Use discover_packages to search or resolve_safe_anchor for Git rollback.</td><td data-label="Parameters (* = required)"><code>package_spec, tarball_path, git_dir, subdir, offline, detail, format</code></td><td data-label="Posture" class="nowrap">Read-only · MCP App Card</td></tr>
+      <tr><td data-label="Tool Name" class="nowrap"><code>resolve_safe_anchor</code></td><td data-label="Description">Walk Git history to find the first malicious commit and a clean pre-compromise release or alternative. Use inspect_package_artifact for one version or audit_verify for audit.jsonl logs.</td><td data-label="Parameters (* = required)"><code>package_name*, git_dir, repo_url, subdir, window, detail</code></td><td data-label="Posture" class="nowrap">Read-only · MCP App Card</td></tr>
+      <tr><td data-label="Tool Name" class="nowrap"><code>verify_confusion</code></td><td data-label="Description">Check a root-confined package.json and .npmrc for unpinned private scopes (T1195.001). Fails closed with isError:false if unconfigured or unpinned. Use audit_manifest_batch for vulnerability screening.</td><td data-label="Parameters (* = required)"><code>manifest_path, private_scopes, check_public</code></td><td data-label="Posture" class="nowrap">Read-only · MCP App Card</td></tr>
+      <tr><td data-label="Tool Name" class="nowrap"><code>audit_verify</code></td><td data-label="Description">Verify a root-confined Coldpin audit.jsonl SHA-256 hash chain for gaps or tampering. Tampered chains return valid:false with isError:false. Use verify_confusion or audit_manifest_batch for package.json.</td><td data-label="Parameters (* = required)"><code>audit_log_path*</code></td><td data-label="Posture" class="nowrap">Read-only</td></tr>
+      <tr><td data-label="Tool Name" class="nowrap"><code>audit_manifest_batch</code></td><td data-label="Description">Bulk-screen up to 50 direct package.json dependencies via metadata for lookalikes, policy blocks, and advisories (sets truncated_at_cap above 50). Use verify_confusion for .npmrc pinning or inspect_package_artifact for tarballs.</td><td data-label="Parameters (* = required)"><code>manifest_path, include_dev, max_deps, offline, detail</code></td><td data-label="Posture" class="nowrap">Read-only · MCP App Card</td></tr>
+      <tr><td data-label="Tool Name" class="nowrap"><code>get_artifact_report</code></td><td data-label="Description">List active session reports (section=index, no report_id) or page one stored report section. List sections return next_offset; card/sarif/sbom return byte_offset, next_byte_offset, truncated, and chunk.</td><td data-label="Parameters (* = required)"><code>report_id, section*, offset, limit</code></td><td data-label="Posture" class="nowrap">Read-only</td></tr>
       </tbody>
     </table>
   </div>
@@ -206,6 +206,7 @@
       <thead><tr><th scope="col" class="nowrap">Type</th><th scope="col" class="nowrap">URI / Name</th><th scope="col">MIME / Arguments</th><th scope="col">Purpose</th></tr></thead>
       <tbody>
       <tr><td data-label="Type" class="nowrap">Resource</td><td data-label="URI / Name" class="nowrap"><code>coldpin://policy/active</code></td><td data-label="MIME / Arguments"><code>application/json</code></td><td data-label="Purpose">Sanitized active operator policy, SHA-256 hash, authorized root count, and host capabilities (zero secrets).</td></tr>
+      <tr><td data-label="Type" class="nowrap">Resource</td><td data-label="URI / Name" class="nowrap"><code>coldpin://session/report-index</code></td><td data-label="MIME / Arguments"><code>application/json</code></td><td data-label="Purpose">Compact sanitized index of up to 25 active session reports (newest first, &lt;= 8 KiB, non-LRU-mutating).</td></tr>
       <tr><td data-label="Type" class="nowrap">Resource</td><td data-label="URI / Name" class="nowrap"><code>ui://coldpin/evidence-card.html</code></td><td data-label="MIME / Arguments"><code>text/html;profile=mcp-app</code></td><td data-label="Purpose">Zero-dependency interactive read-only Title + Info + Evidence card (default-deny CSP, copy-only commands).</td></tr>
       <tr><td data-label="Type" class="nowrap">Template</td><td data-label="URI / Name" class="nowrap"><code>coldpin://reports/{report_id}</code></td><td data-label="MIME / Arguments"><code>application/json</code></td><td data-label="Purpose">Read-only summary of a session-scoped Coldpin report stored in ephemeral memory.</td></tr>
       <tr><td data-label="Type" class="nowrap">Prompt</td><td data-label="URI / Name" class="nowrap"><code>vet_before_npx</code></td><td data-label="MIME / Arguments"><code>package_spec*, git_dir</code></td><td data-label="Purpose">Vet an npm package cold with Coldpin before approving any pinned npx command.</td></tr>
@@ -225,7 +226,7 @@
   <li><strong>Framing &amp; stdio safety: </strong>Byte-buffered LF/CRLF framing with <code>1 MiB</code> cap, <code>stdout</code> hijack guard, and <code>drain</code> backpressure.</li>
   <li><strong>3-tier workspace root confinement: </strong>Resolves allowed local roots from operator <code>COLDPIN_ALLOWED_ROOTS</code> and MCP <code>roots/list</code> (blocking symlink escapes, path traversal, and NTFS ADS).</li>
   <li><strong>Bounded concurrency &amp; session LRU: </strong>Semaphore caps <code>maxConcurrent=4</code> / <code>maxQueue=16</code> with <code>notifications/cancelled</code> support; ephemeral LRU holds max <code>25</code> reports / <code>30 min</code> TTL / <code>15 MiB</code> cap (never persisted to SQLite).</li>
-  <li><strong>Rug-pull schema pin (SS-11): </strong>Live <code>tools/list</code> + <code>resources/list</code> + <code>prompts/list</code> canonical SHA-256 <code>47c052d4f7e0f7f5...</code> is verified automatically on every build and self-audit.</li>
+  <li><strong>Rug-pull schema pin (SS-11): </strong>Live <code>tools/list</code> + <code>resources/list</code> + <code>prompts/list</code> canonical SHA-256 <code>4f6bea0303365573...</code> is verified automatically on every build and self-audit.</li>
 </ul>
 </section>
 
@@ -243,7 +244,7 @@
   <div class="footer-panel">
     <div class="footer-top">
       <div>
-        <strong>Coldpin</strong> (<code>coldpin</code> v1.6.2) · Apache-2.0 · Maintained by <a href="https://github.com/hynko431" rel="noopener noreferrer">hynko431</a>
+        <strong>Coldpin</strong> (<code>coldpin</code> v1.7.0) · Apache-2.0 · Maintained by <a href="https://github.com/hynko431" rel="noopener noreferrer">hynko431</a>
       </div>
       <div class="footer-links">
         <a href="../../docs/changelog/">Changelog</a>
@@ -276,7 +277,7 @@
         <ul>
           <li><a href="../../docs/mcp-tools.md">Raw Markdown (.md)</a></li>
           <li><a href="../../docs/policy-lab/">Interactive Policy Lab</a></li>
-          <li><a href="../../docs/verification/">v1.6.2 Checksums</a></li>
+          <li><a href="../../docs/verification/">v1.7.0 Checksums</a></li>
           <li><a href="../../llms.txt">llms.txt Index</a></li>
         </ul>
       </div>

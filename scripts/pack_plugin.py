@@ -44,7 +44,7 @@ SHARED_GLOBS = [
     "assets/icon.svg",
     "docs/*.md",
     "docs/designs/*.md",
-    "docs/verification/*.md",
+    "docs/verification/skill-inspector-self-audit.md",
     "examples/*",
     "examples/.*",
     "catalog/triage-rules.json",

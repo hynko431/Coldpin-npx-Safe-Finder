@@ -159,12 +159,13 @@ export interface RepoMetrics {
   readonly mcpPromptsCount: number;
   readonly mcpEstimatedTokens: number;
   readonly mcpToolsListChars: number;
+  readonly mcpInstructionsChars: number;
   readonly mcpCatalogSha256: string;
   readonly agentsMdBytes: number;
   readonly compiledEsmCount: number;
   readonly skillAttestedFiles: number;
   readonly pluginAttestedFiles: number;
-  readonly coreTestCount: number;
+  readonly testSuitesCount: number;
   readonly mutationCount: number;
   readonly corpusFixtures: number;
   readonly selfAuditRisk: number;

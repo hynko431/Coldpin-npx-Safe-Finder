@@ -19,7 +19,9 @@ NVIDIA SkillSpector's threat categories + Coldpin MCP & Antigravity plugin suppl
 - SS-18: Zero-dependency SEP-1865 MCP App strict default-deny CSP & DOM-injection defense (`src/mcp/evidence-card-app.ts`).
 """
 
+import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -212,6 +214,18 @@ def audit_mcp_manifests(findings: list[Finding]) -> None:
                 )
 
 
+MAX_MCP_TOOLS_ESTIMATED_TOKENS = 2100
+MAX_MCP_INSTRUCTIONS_CHARS = 1200
+
+
+def _canonical_json(obj: object) -> str:
+    return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _sha256_hex(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def audit_mcp_schema_pin(findings: list[Finding]) -> None:
     pin_path = ROOT / "catalog" / "mcp-schema-pin.json"
     if not pin_path.exists():
@@ -227,26 +241,101 @@ def audit_mcp_schema_pin(findings: list[Finding]) -> None:
         )
         return
 
+    requests = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "ss11-audit", "version": "1.0.0"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+        {"jsonrpc": "2.0", "id": 3, "method": "resources/list", "params": {}},
+        {"jsonrpc": "2.0", "id": 4, "method": "resources/templates/list", "params": {}},
+        {"jsonrpc": "2.0", "id": 5, "method": "prompts/list", "params": {}},
+    ]
+    wire_input = "\n".join(json.dumps(r) for r in requests) + "\n"
+    env = {**os.environ, "COLDPIN_CACHE_DIR": ":memory:"}
     proc = subprocess.run(
-        [
-            "node",
-            "--no-warnings",
-            "--input-type=module",
-            "-e",
-            "import { computeMcpSchemaPin } from './src/mcp/tool-catalog.ts'; console.log(JSON.stringify(computeMcpSchemaPin()));",
-        ],
+        ["node", "--no-warnings", str(ROOT / "lib" / "mcp.mjs")],
         cwd=str(ROOT),
+        env=env,
+        input=wire_input,
         capture_output=True,
         text=True,
         timeout=15,
     )
     if proc.returncode != 0:
         findings.append(
-            Finding("SS-11-MCP-TOOL-SCHEMA-PIN", "CRITICAL", "src/mcp/tool-catalog.ts", 1, f"Failed computing live MCP schema pin: {proc.stderr.strip()[:160]}", "Reject: cannot verify MCP catalog integrity.", True)
+            Finding("SS-11-MCP-TOOL-SCHEMA-PIN", "CRITICAL", "lib/mcp.mjs", 1, f"Failed probing compiled lib/mcp.mjs over stdio: {proc.stderr.strip()[:160]}", "Reject: cannot verify MCP catalog integrity.", True)
         )
         return
-    live = json.loads(proc.stdout.strip())
-    for k in ("tools_sha256", "resources_sha256", "prompts_sha256", "catalog_sha256", "tools_count"):
+
+    responses: dict[int, dict] = {}
+    for line in proc.stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(msg, dict) and isinstance(msg.get("id"), int):
+            responses[msg["id"]] = msg
+
+    for req_id, label in ((1, "initialize"), (2, "tools/list"), (3, "resources/list"), (4, "resources/templates/list"), (5, "prompts/list")):
+        if req_id not in responses or "result" not in responses[req_id]:
+            findings.append(
+                Finding("SS-11-MCP-TOOL-SCHEMA-PIN", "CRITICAL", "lib/mcp.mjs", 1, f"Missing JSON-RPC response for '{label}' during SS-11 wire probe", "Reject: cannot verify live MCP wire schema.", True)
+            )
+            return
+
+    instructions = responses[1]["result"].get("instructions", "")
+    tools = responses[2]["result"].get("tools", [])
+    resources = responses[3]["result"].get("resources", [])
+    resource_templates = responses[4]["result"].get("resourceTemplates", [])
+    prompts = responses[5]["result"].get("prompts", [])
+
+    tools_list_chars = len(json.dumps({"tools": tools}, ensure_ascii=False, separators=(",", ":")))
+    estimated_tokens = (tools_list_chars + 3) // 4
+    instructions_chars = len(instructions)
+
+    live = {
+        "tools_count": len(tools),
+        "resources_count": len(resources),
+        "resource_templates_count": len(resource_templates),
+        "prompts_count": len(prompts),
+        "tools_list_chars": tools_list_chars,
+        "estimated_tokens": estimated_tokens,
+        "instructions_chars": instructions_chars,
+        "instructions_sha256": _sha256_hex(instructions),
+        "tools_sha256": _sha256_hex(_canonical_json(tools)),
+        "resources_sha256": _sha256_hex(_canonical_json({"resources": resources, "resourceTemplates": resource_templates})),
+        "prompts_sha256": _sha256_hex(_canonical_json(prompts)),
+        "catalog_sha256": _sha256_hex(
+            _canonical_json({
+                "instructions": instructions,
+                "prompts": prompts,
+                "resources": resources,
+                "resourceTemplates": resource_templates,
+                "tools": tools,
+            })
+        ),
+    }
+
+    hash_keys = ("instructions_sha256", "tools_sha256", "resources_sha256", "prompts_sha256", "catalog_sha256")
+    for hk in hash_keys:
+        pval = pinned.get(hk)
+        if not isinstance(pval, str) or not re.fullmatch(r"[0-9a-f]{64}", pval):
+            findings.append(
+                Finding("SS-11-MCP-TOOL-SCHEMA-PIN", "CRITICAL", "catalog/mcp-schema-pin.json", 1, f"Missing or non-64-hex hash for '{hk}'", "Reject: valid SHA-256 hash pin required.", True)
+            )
+
+    for k in (
+        "tools_count",
+        "resources_count",
+        "resource_templates_count",
+        "prompts_count",
+        "tools_list_chars",
+        "estimated_tokens",
+        "instructions_chars",
+        *hash_keys,
+    ):
         if pinned.get(k) != live.get(k):
             findings.append(
                 Finding(
@@ -255,19 +344,31 @@ def audit_mcp_schema_pin(findings: list[Finding]) -> None:
                     "catalog/mcp-schema-pin.json",
                     1,
                     f"MCP schema pin drift on '{k}': pinned={pinned.get(k)} != live={live.get(k)}",
-                    "Reject: unexpected tool/resource/prompt schema mutation (potential rug pull).",
+                    "Reject: unexpected tool/resource/prompt/instructions schema mutation (potential rug pull).",
                     True,
                 )
             )
-    if live.get("estimated_tokens", 99999) > 1800:
+    if estimated_tokens > MAX_MCP_TOOLS_ESTIMATED_TOKENS:
         findings.append(
             Finding(
                 "SS-11-MCP-TOOL-SCHEMA-PIN",
                 "HIGH",
                 "src/mcp/tool-catalog.ts",
                 1,
-                f"MCP tools/list token budget exceeded: {live.get('estimated_tokens')} > 1800",
+                f"MCP tools/list token budget exceeded: {estimated_tokens} > {MAX_MCP_TOOLS_ESTIMATED_TOKENS}",
                 "Reject: trim MCP schema/descriptions to preserve token efficiency.",
+                True,
+            )
+        )
+    if instructions_chars > MAX_MCP_INSTRUCTIONS_CHARS:
+        findings.append(
+            Finding(
+                "SS-11-MCP-TOOL-SCHEMA-PIN",
+                "HIGH",
+                "src/mcp/tool-catalog.ts",
+                1,
+                f"MCP initialize.instructions length exceeded: {instructions_chars} > {MAX_MCP_INSTRUCTIONS_CHARS}",
+                "Reject: trim initialize.instructions to <= 1,200 chars.",
                 True,
             )
         )

@@ -132,6 +132,7 @@ def main() -> int:
         (ROOT / "docs" / "privacy.md", False),
         (ROOT / "docs" / "faq.md", False),
         (ROOT / "docs" / "designs" / "coldpin.md", False),
+        (ROOT / "docs" / "designs" / "coldpin-v1.7-mcp-contract.md", False),
         (ROOT / "docs" / "designs" / "SITEMAP.md", False),
         (ROOT / "docs" / "verification" / "skill-inspector-self-audit.md", False),
     ]

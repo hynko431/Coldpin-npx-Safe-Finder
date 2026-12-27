@@ -22,7 +22,13 @@ import {
 } from "../src/mcp/http-auth.ts";
 import { ColdpinHttpMcpServer } from "../src/mcp/http-server.ts";
 import { ColdpinMcpServer, loadOperatorConfigFromEnv } from "../src/mcp/server.ts";
-import { computeMcpSchemaPin, MCP_RESOURCES, MCP_TOOLS } from "../src/mcp/tool-catalog.ts";
+import {
+  computeMcpSchemaPin,
+  MCP_RESOURCES,
+  MCP_TOOLS,
+  MCP_TOOLS_MAX_ESTIMATED_TOKENS,
+  SESSION_REPORT_INDEX_URI,
+} from "../src/mcp/tool-catalog.ts";
 
 function b64url(input: Buffer | string): string {
   const buf = Buffer.isBuffer(input) ? input : Buffer.from(input, "utf8");
@@ -106,7 +112,10 @@ describe("Phase E (v1.6+): Zero-Dep MCP App, Self-Hosted Streamable HTTP MCP Ada
     ]);
 
     const pin = computeMcpSchemaPin();
-    assert.ok(pin.estimated_tokens <= 1800, `tools/list token budget exceeded: ${pin.estimated_tokens} > 1800`);
+    assert.ok(
+      pin.estimated_tokens <= MCP_TOOLS_MAX_ESTIMATED_TOKENS,
+      `tools/list token budget exceeded: ${pin.estimated_tokens} > ${MCP_TOOLS_MAX_ESTIMATED_TOKENS}`,
+    );
 
     // 2. HTML self-containment & zero-injection security invariants
     const html = renderEvidenceCardAppHtml();
@@ -155,8 +164,9 @@ describe("Phase E (v1.6+): Zero-Dep MCP App, Self-Hosted Streamable HTTP MCP Ada
 
       const listRes = await srv.dispatchJsonRpc({ jsonrpc: "2.0", id: 2, method: "resources/list" });
       const resList = (listRes?.result as { resources: Array<{ uri: string }> }).resources;
-      assert.equal(resList.length, 2);
+      assert.equal(resList.length, 3);
       assert.ok(resList.some((r) => r.uri === EVIDENCE_CARD_UI_URI));
+      assert.ok(resList.some((r) => r.uri === SESSION_REPORT_INDEX_URI));
 
       const readRes = await srv.dispatchJsonRpc({
         jsonrpc: "2.0",
@@ -509,9 +519,10 @@ describe("Phase E (v1.6+): Zero-Dep MCP App, Self-Hosted Streamable HTTP MCP Ada
         body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "verify_confusion", arguments: {} } }),
       });
       assert.equal(confCall.status, 200);
-      const confParsed = JSON.parse(confCall.text) as { result: { isError: boolean; structuredContent: { passed: boolean } } };
+      const confParsed = JSON.parse(confCall.text) as { result: { isError: boolean; structuredContent: { passed: boolean; unknowns: string[] } } };
       assert.equal(confParsed.result.isError, false);
-      assert.equal(confParsed.result.structuredContent.passed, true);
+      assert.equal(confParsed.result.structuredContent.passed, false);
+      assert.ok(confParsed.result.structuredContent.unknowns.some((u) => u.startsWith("NO_PRIVATE_SCOPES_CONFIGURED")));
 
       // Oversized > 1 MiB body -> 413 Payload Too Large
       const hugePayload = Buffer.alloc(1_048_576 + 1024, 0x61);
@@ -627,6 +638,132 @@ describe("Phase E (v1.6+): Zero-Dep MCP App, Self-Hosted Streamable HTTP MCP Ada
       assert.equal("serverUrl" in srv, false);
       assert.equal("url" in srv, false);
       assert.equal(srv["command"], "node");
+    }
+  });
+
+  it("E5 (v1.7.0): enforces HTTP per-principal isolation, 8/principal & 64 global 503 backpressure, missing JWT subject 401, and amber Evidence Card badges", async () => {
+    // 1. Evidence Card app contains amber UNVERIFIABLE_UNKNOWN rules for unverifiable_offline & unknown-only verify_confusion
+    const cardHtml = renderEvidenceCardAppHtml();
+    assert.ok(cardHtml.includes("unverifiable_offline > 0"));
+    assert.ok(cardHtml.includes("hasUnknownOnlyConfusion"));
+
+    // 2. OAuth JWT missing sub, client_id, and azp fails closed with 401
+    const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const jwk = { ...(publicKey.export({ format: "jwk" }) as Record<string, unknown>), kid: "k-nosub", use: "sig", alg: "RS256" };
+    const jwksDoc: JwksDocument = { keys: [jwk as JwksKeyEntry] };
+    const issuer = "https://idp.acme.internal";
+    const auth = new HttpBearerAuthenticator({
+      mode: "oauth",
+      resourceUrl: "https://coldpin.acme.internal/mcp",
+      authorizationServers: [issuer],
+      oauthIssuer: issuer,
+      oauthRequiredScope: "coldpin:read",
+      staticJwks: jwksDoc,
+      apiKeySha256List: [],
+    });
+    const noSubJwt = signTestJwt(
+      { alg: "RS256", kid: "k-nosub", typ: "JWT" },
+      {
+        iss: issuer,
+        aud: "https://coldpin.acme.internal/mcp",
+        scope: "coldpin:read",
+        iat: Math.floor(Date.now() / 1000) - 5,
+        exp: Math.floor(Date.now() / 1000) + 300,
+      },
+      privateKey,
+      "RS256",
+    );
+    const authFail = await auth.verifyAuthorizationHeader(`Bearer ${noSubJwt}`);
+    assert.equal(authFail.ok, false);
+    assert.equal(authFail.status, 401);
+
+    // 3. HTTP adapter two-principal isolation + 8/principal cap + global 64 -> 503 Retry-After: 5
+    const apiKeySha256List: string[] = [];
+    for (let i = 0; i < 9; i++) {
+      apiKeySha256List.push(createHash("sha256").update(`cpk_live_p${i}_secret_token_value_test_${i}`).digest("hex"));
+    }
+    const ws = mkdtempSync(join(tmpdir(), "coldpin-http-v17-"));
+    writeFileSync(join(ws, "package.json"), JSON.stringify({ name: "http-ws", version: "1.0.0", dependencies: {} }));
+    const httpSrv = new ColdpinHttpMcpServer({
+      bindHost: "127.0.0.1",
+      port: 0,
+      allowLoopbackInsecure: true,
+      rateLimitPerMinute: 500,
+      auth: {
+        mode: "api_key",
+        resourceUrl: "http://127.0.0.1/mcp",
+        authorizationServers: [],
+        apiKeySha256List,
+      },
+      operatorConfig: {
+        trustWorkspacePolicy: false,
+        cacheDir: ":memory:",
+        allowedRoots: [ws],
+        forceOffline: true,
+        verbose: false,
+        allowPublicConfusionProbe: false,
+      },
+    });
+    const addr = await httpSrv.listen();
+    try {
+      const post = (keyIdx: number, body: unknown, sessionId?: string) =>
+        rawHttpRequest({
+          port: addr.port,
+          method: "POST",
+          path: "/mcp",
+          headers: {
+            Host: `127.0.0.1:${addr.port}`,
+            "Content-Type": "application/json",
+            Authorization: `Bearer cpk_live_p${keyIdx}_secret_token_value_test_${keyIdx}`,
+            ...(sessionId ? { "Mcp-Session-Id": sessionId } : {}),
+          },
+          body: JSON.stringify(body),
+        });
+
+      const initBody = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "http-test", version: "1.0.0" } } };
+      // Principal 0 runs stateful audit_manifest_batch -> sees count: 1; Principal 1 sees count: 0
+      const initA = await post(0, initBody);
+      assert.equal(initA.status, 200);
+      const sidA = String(initA.headers["mcp-session-id"]);
+      await post(0, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "audit_manifest_batch", arguments: { offline: true } } }, sidA);
+      const idxA = await post(0, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "get_artifact_report", arguments: { section: "index" } } }, sidA);
+      assert.equal((JSON.parse(idxA.text) as { result: { structuredContent: { total: number } } }).result.structuredContent.total, 1);
+
+      const initB = await post(1, initBody);
+      const sidB = String(initB.headers["mcp-session-id"]);
+      const idxB = await post(1, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "get_artifact_report", arguments: { section: "index" } } }, sidB);
+      assert.equal((JSON.parse(idxB.text) as { result: { structuredContent: { total: number } } }).result.structuredContent.total, 0);
+
+      // Fill up 8 principals x 8 sessions = 64 total live sessions (already have 1 for p0 and 1 for p1)
+      const p0Sessions = [sidA];
+      for (let i = 1; i < 8; i++) {
+        const r = await post(0, initBody);
+        assert.equal(r.status, 200);
+        p0Sessions.push(String(r.headers["mcp-session-id"]));
+      }
+      // 9th session for p0 evicts p0's oldest (sidA), NOT p1's session
+      const p0Extra = await post(0, initBody);
+      assert.equal(p0Extra.status, 200);
+      const sidACheck = await post(0, { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "get_artifact_report", arguments: { section: "index" } } }, sidA);
+      assert.equal(sidACheck.status, 404);
+      const sidBCheck = await post(1, { jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "get_artifact_report", arguments: { section: "index" } } }, sidB);
+      assert.equal(sidBCheck.status, 200);
+
+      // Complete remaining sessions up to 64 total
+      for (let p = 1; p < 8; p++) {
+        const startCount = p === 1 ? 1 : 0;
+        for (let i = startCount; i < 8; i++) {
+          const r = await post(p, initBody);
+          assert.equal(r.status, 200);
+        }
+      }
+      // 9th distinct principal (p8) receives HTTP 503 + Retry-After: 5
+      const overflowRes = await post(8, initBody);
+      assert.equal(overflowRes.status, 503);
+      assert.equal(overflowRes.headers["retry-after"], "5");
+    } finally {
+      await httpSrv.close();
+      rmSync(ws, { recursive: true, force: true });
     }
   });
 });

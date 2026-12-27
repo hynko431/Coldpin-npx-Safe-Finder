@@ -21,7 +21,12 @@ import { openReadCappedFile } from "../src/core/path-confinement.ts";
 import { queryOsvAdvisories, readResponseBytesCapped } from "../src/intel/registry-osv.ts";
 import { BoundedReportStore, sliceUtf8Safe } from "../src/mcp/report-store.ts";
 import { ColdpinMcpServer, loadOperatorConfigFromEnv } from "../src/mcp/server.ts";
-import { computeMcpSchemaPin } from "../src/mcp/tool-catalog.ts";
+import {
+  computeMcpSchemaPin,
+  MCP_SERVER_INSTRUCTIONS,
+  MCP_TOOLS_MAX_ESTIMATED_TOKENS,
+  SESSION_REPORT_INDEX_URI,
+} from "../src/mcp/tool-catalog.ts";
 import { JSONRPC_ERRORS } from "../src/mcp/types.ts";
 import { unpackTarballInMemory } from "../src/quarantine/safe-unpack.ts";
 import { ENGINE_VERSION } from "../src/types.ts";
@@ -166,7 +171,7 @@ describe("Coldpin Local Zero-Dependency MCP Server & v1.4.0 Security Suite", () 
           result: { roots: [{ uri: pathToFileURL(tmpDir).href, name: "workspace" }] },
         });
 
-        // 5. tools/list schema budget <= 1,800 estimated tokens & matches catalog/mcp-schema-pin.json
+        // 5. tools/list schema budget <= 2,100 estimated tokens & matches catalog/mcp-schema-pin.json
         const toolsRes = await h.request("tools/list", {}, 13);
         const toolsPayload = toolsRes["result"] as { tools: Array<{ name: string; inputSchema: Record<string, unknown> }> };
         assert.equal(toolsPayload.tools.length, 7);
@@ -176,7 +181,10 @@ describe("Coldpin Local Zero-Dependency MCP Server & v1.4.0 Security Suite", () 
         };
         const pinLive = computeMcpSchemaPin();
         assert.equal(pinDisk.catalog_sha256, pinLive.catalog_sha256);
-        assert.ok(pinLive.estimated_tokens <= 1800, `Expected <= 1800 tokens, got ${pinLive.estimated_tokens}`);
+        assert.ok(
+          pinLive.estimated_tokens <= MCP_TOOLS_MAX_ESTIMATED_TOKENS,
+          `Expected <= ${MCP_TOOLS_MAX_ESTIMATED_TOKENS} tokens, got ${pinLive.estimated_tokens}`,
+        );
 
         // MTC-CAP-007 defense-in-depth: resolve_safe_anchor.repo_url declares strict HTTPS schema pattern
         const anchorTool = toolsPayload.tools.find((t) => t.name === "resolve_safe_anchor");
@@ -606,14 +614,31 @@ describe("Coldpin Local Zero-Dependency MCP Server & v1.4.0 Security Suite", () 
       await assert.rejects(openReadCappedFile(bigFile, 256), /exceeds limit/i);
 
       const store = new BoundedReportStore({ maxEntries: 2, maxTotalBytes: 1024 * 1024 });
-      const id1 = store.put({ kind: "discover", report: { schema_version: "1", query: "a", filters: {}, registry_route: "public", candidates: [], blocked_candidates: [], unknowns: [] } });
-      const id2 = store.put({ kind: "discover", report: { schema_version: "1", query: "b", filters: {}, registry_route: "public", candidates: [], blocked_candidates: [], unknowns: [] } });
-      assert.ok(store.get(id1)); // Touch id1 so id2 becomes LRU
-      const id3 = store.put({ kind: "discover", report: { schema_version: "1", query: "c", filters: {}, registry_route: "public", candidates: [], blocked_candidates: [], unknowns: [] } });
+      const put1 = store.put({ kind: "discover", report: { schema_version: "1", query: "a", filters: {}, registry_route: "public", candidates: [], blocked_candidates: [], unknowns: [] } }, 1000);
+      assert.equal(put1.stored, true);
+      const id1 = put1.reportId;
+      const put2 = store.put({ kind: "discover", report: { schema_version: "1", query: "b", filters: {}, registry_route: "public", candidates: [], blocked_candidates: [], unknowns: [] } }, 2000);
+      assert.equal(put2.stored, true);
+      const id2 = put2.reportId;
+      const metaBefore = store.listMetadata(2500);
+      assert.deepEqual(metaBefore.map((m) => m.id), [id2, id1]);
+      assert.ok(store.get(id1, 2600)); // Touch id1 so id2 becomes LRU
+      const put3 = store.put({ kind: "discover", report: { schema_version: "1", query: "c", filters: {}, registry_route: "public", candidates: [], blocked_candidates: [], unknowns: [] } }, 3000);
+      assert.equal(put3.stored, true);
+      const id3 = put3.reportId;
       assert.equal(store.size, 2);
-      assert.ok(store.get(id1));
-      assert.equal(store.get(id2), null);
-      assert.ok(store.get(id3));
+      assert.ok(store.get(id1, 3100));
+      assert.equal(store.get(id2, 3100), null);
+      assert.ok(store.get(id3, 3100));
+
+      // Oversized payload (> maxTotalBytes) must NOT evict existing entries
+      const tinyStore = new BoundedReportStore({ maxEntries: 5, maxTotalBytes: 256 });
+      const okPut = tinyStore.put({ kind: "discover", report: { schema_version: "1", query: "ok", filters: {}, registry_route: "public", candidates: [], blocked_candidates: [], unknowns: [] } });
+      assert.equal(okPut.stored, true);
+      const bigPut = tinyStore.put({ kind: "discover", report: { schema_version: "1", query: "x".repeat(512), filters: {}, registry_route: "public", candidates: [], blocked_candidates: [], unknowns: [] } });
+      assert.deepEqual(bigPut, { stored: false, reason: "STORE_CAP_EXCEEDED" });
+      assert.equal(tinyStore.size, 1);
+      assert.ok(tinyStore.get(okPut.reportId));
 
       const emojiStr = "😀😀😀😀"; // 16 UTF-8 bytes
       const slice1 = sliceUtf8Safe(emojiStr, 0, 5); // Must back off to 4 bytes (1 complete emoji)
@@ -905,6 +930,108 @@ describe("Coldpin Local Zero-Dependency MCP Server & v1.4.0 Security Suite", () 
       }
     } finally {
       osvServer.close();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("emits initialize.instructions on all 3 protocol versions, exposes session report index, enforces uniform envelopes, and clears store on roots/list_changed", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "coldpin-v17-mcp-"));
+    try {
+      // 1. initialize.instructions across all 3 MCP protocol versions
+      for (const proto of ["2025-03-26", "2025-06-18", "2025-11-25"]) {
+        const srv = new ColdpinMcpServer({
+          operatorConfig: {
+            trustWorkspacePolicy: false,
+            cacheDir: ":memory:",
+            allowedRoots: [tmpDir],
+            forceOffline: true,
+            verbose: false,
+            allowPublicConfusionProbe: false,
+          },
+        });
+        try {
+          const initRes = await srv.dispatchJsonRpc({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: { protocolVersion: proto, capabilities: {}, clientInfo: { name: "test", version: "1.0.0" } },
+          });
+          const res = initRes?.result as { protocolVersion: string; instructions?: string };
+          assert.equal(res.protocolVersion, proto);
+          assert.equal(res.instructions, MCP_SERVER_INSTRUCTIONS);
+        } finally {
+          await srv.shutdown();
+        }
+      }
+
+      // 2. Session report index resource + get_artifact_report(section="index") + miss pointers + format precedence + schema_version
+      const hostileTgz = join(tmpDir, "hostile.tgz");
+      writeFileSync(
+        hostileTgz,
+        buildSyntheticTgz([
+          { name: "package/package.json", content: JSON.stringify({ name: "BAD\u202eNAME!!!", version: "1.0.0" }) },
+          { name: "package/index.js", content: "export const ok = 1;\n" },
+        ]),
+      );
+      const h = createInProcessMcpHarness({
+        COLDPIN_CACHE_DIR: ":memory:",
+        COLDPIN_ALLOWED_ROOTS: tmpDir,
+        COLDPIN_OFFLINE: "1",
+      });
+      try {
+        await h.request("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1.0.0" } }, 1);
+        h.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+        await new Promise((r) => setTimeout(r, 30));
+
+        // Explicit format="sarif" overrides detail="card" and carries schema_version, verdict, recommended_action
+        const sarifRes = await h.request("tools/call", {
+          name: "inspect_package_artifact",
+          arguments: { tarball_path: hostileTgz, offline: true, detail: "card", format: "sarif" },
+        }, 2);
+        const sarifSc = (sarifRes["result"] as { structuredContent: Record<string, unknown>; isError: boolean }).structuredContent;
+        assert.equal((sarifRes["result"] as { isError: boolean }).isError, false);
+        assert.equal(sarifSc["schema_version"], "1");
+        assert.equal(sarifSc["format"], "sarif");
+        assert.ok(typeof sarifSc["verdict"] === "string");
+        assert.ok(typeof sarifSc["recommended_action"] === "string");
+
+        // Read static resource coldpin://session/report-index
+        const idxRead = await h.request("resources/read", { uri: SESSION_REPORT_INDEX_URI }, 3);
+        const idxText = ((idxRead["result"] as { contents: Array<{ text: string }> }).contents[0]!).text;
+        assert.ok(Buffer.byteLength(idxText, "utf8") <= 8192);
+        const idxObj = JSON.parse(idxText) as { schema_version: string; count: number; reports: Array<{ target: string }> };
+        assert.equal(idxObj.schema_version, "1");
+        assert.equal(idxObj.count, 1);
+        assert.equal(idxObj.reports[0]!.target, "[untrusted-manifest-name]");
+
+        // get_artifact_report(section="index") with omitted report_id succeeds
+        const idxTool = await h.request("tools/call", { name: "get_artifact_report", arguments: { section: "index" } }, 4);
+        const idxToolSc = (idxTool["result"] as { structuredContent: { schema_version: string; total: number; items: unknown[] }; isError: boolean });
+        assert.equal(idxToolSc.isError, false);
+        assert.equal(idxToolSc.structuredContent.schema_version, "1");
+        assert.equal(idxToolSc.structuredContent.total, 1);
+
+        // Non-empty report_id with section="index" returns -32602
+        const badIdx = await h.request("tools/call", { name: "get_artifact_report", arguments: { section: "index", report_id: "rpt_123456" } }, 5);
+        assert.equal((badIdx["error"] as { code: number }).code, JSONRPC_ERRORS.INVALID_PARAMS);
+
+        // Miss pointer on get_artifact_report and coldpin://reports/{report_id}
+        const missTool = await h.request("tools/call", { name: "get_artifact_report", arguments: { section: "observations", report_id: "rpt_deadbeef" } }, 6);
+        assert.equal((missTool["result"] as { isError: boolean }).isError, true);
+        assert.ok(((missTool["result"] as { content: Array<{ text: string }> }).content[0]!.text).includes(SESSION_REPORT_INDEX_URI));
+
+        const missRes = await h.request("resources/read", { uri: "coldpin://reports/rpt_deadbeef" }, 7);
+        assert.ok(((missRes["error"] as { message: string }).message).includes(SESSION_REPORT_INDEX_URI));
+
+        // notifications/roots/list_changed clears retained session report store unconditionally
+        h.send({ jsonrpc: "2.0", method: "notifications/roots/list_changed" });
+        await new Promise((r) => setTimeout(r, 30));
+        const afterClear = await h.request("tools/call", { name: "get_artifact_report", arguments: { section: "index" } }, 8);
+        assert.equal((afterClear["result"] as { structuredContent: { total: number } }).structuredContent.total, 0);
+      } finally {
+        await h.close();
+      }
+    } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });

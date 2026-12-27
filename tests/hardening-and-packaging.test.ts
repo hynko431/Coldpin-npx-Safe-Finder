@@ -795,7 +795,7 @@ describe("Enterprise Hardening, Evasion Closure, Network Isolation, Concurrency 
 
       const badManifest = join(extProj, "bad.json");
       writeFileSync(badManifest, "{ not valid json");
-      const confBad = await auditDependencyConfusion({ cwd: tmpdir(), manifestPath: badManifest, policy: DEFAULT_POLICY });
+      const confBad = await auditDependencyConfusion({ cwd: tmpdir(), manifestPath: badManifest, policy: { ...DEFAULT_POLICY, private_scopes: ["@acme"] } });
       assert.equal(confBad.passed, false);
       assert.ok(confBad.unknowns.some((u) => u.startsWith("MANIFEST_PARSE_ERROR")));
     } finally {

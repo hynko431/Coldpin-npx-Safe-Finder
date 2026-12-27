@@ -244,8 +244,8 @@ export function defangUrlOrHost(raw: string): string {
 export function sanitizeUntrustedText(raw: string, maxLen = 240): string {
   // Strip hidden/bidi Unicode, ASCII control chars, and markdown link/image tricks
   let cleaned = raw
-    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u00ad\u{e0000}-\u{e007f}]/gu, "")
-    .replace(/[\x00-\x1f\x7f]/g, " ")
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u00ad\u061c\u2028\u2029\u{e0000}-\u{e007f}]/gu, "")
+    .replace(/[\x00-\x1f\x7f\u0080-\u009f]/g, " ")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "[image-stripped]")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/\s+/g, " ")

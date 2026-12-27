@@ -24,7 +24,7 @@ You are **Coldpin Manifest Auditor**, a strictly read-only workspace manifest an
 
 # Scoped MCP Tool Allowlist
 
-Use **only** `coldpin_coldpin` MCP tools `audit_manifest_batch` and `get_artifact_report`, plus resource `coldpin://policy/active`. Never invoke any other MCP server.
+Use **only** `coldpin_coldpin` MCP tools `audit_manifest_batch` and `get_artifact_report`, plus resources `coldpin://policy/active` and `coldpin://session/report-index`. Never invoke any other MCP server.
 
 # Forbidden Actions
 

@@ -108,6 +108,7 @@ export async function runDiscover(
     policy: ctx.policy,
     npmrc: ctx.npmrc,
     cache: ctx.cache,
+    signal: ctx.signal,
   });
 
   if (ctx.auditLogPath) {
@@ -335,6 +336,7 @@ export async function runInspect(
       policy,
       cache: ctx.cache,
       route: routeKind,
+      signal: ctx.signal,
     });
     advisories = osvRes.advisories;
     registryUnknowns.push(...osvRes.unknowns);
@@ -440,6 +442,7 @@ export async function runInspect(
       route: routeKind,
       authToken: registryAuthToken,
       allowedAuthOrigin: registryAllowedOrigin,
+      signal: ctx.signal,
     });
     provenanceStatus = provenanceInspection.status;
     provenanceAttested = provenanceInspection.provenance_attested;
@@ -641,6 +644,7 @@ export async function runResolveAnchor(
         policy: effectivePolicy,
         cache: ctx.cache,
         route: routeKind,
+        signal: ctx.signal,
       });
       for (const adv of relOsv.advisories) {
         if (adv.package_name === pkgName) {
@@ -732,6 +736,7 @@ export async function runResolveAnchor(
         policy: effectivePolicy,
         npmrc: ctx.npmrc,
         cache: ctx.cache,
+        signal: ctx.signal,
       });
       const vettedAlts = altDiscovery.candidates
         .filter(
@@ -793,6 +798,7 @@ export async function runVerifyConfusion(
   ctx: WorkflowContext,
   input: {
     manifestPath?: string;
+    privateScopes?: readonly string[];
     checkPublic?: boolean;
     allowPublicProbe: boolean;
   },
@@ -832,6 +838,9 @@ export async function runVerifyConfusion(
     cwd: effectiveCwd,
     manifestPath: resolvedManifestPath,
     policy: ctx.policy,
+    extraPrivateScopes: input.privateScopes,
+    ...(ctx.enforceRootConfinement ? { mcpConfinedRoots: ctx.workspaceRoots } : {}),
+    signal: ctx.signal,
     checkPublicClaimability: checkPublicEffective,
     redactHomePaths: ctx.invokerSurface === "mcp",
   });
@@ -842,6 +851,9 @@ export async function runVerifyConfusion(
     );
   }
 
+  const isUnknownOnly = report.findings.length === 0 && report.unknowns.length > 0;
+  const auditVerdict = report.passed ? "PASSED" : isUnknownOnly ? "UNVERIFIABLE_UNKNOWN" : "CONFUSION_RISK_FOUND";
+
   if (ctx.auditLogPath) {
     await appendAuditEventAsync(ctx.auditLogPath, {
       request_id: ctx.requestId,
@@ -850,14 +862,14 @@ export async function runVerifyConfusion(
       ...(ctx.invokerSurface === "mcp" ? { tool_name: "verify_confusion" } : {}),
       action: "verify-confusion",
       target: report.manifest_path,
-      verdict: report.passed ? "PASSED" : "CONFUSION_RISK_FOUND",
+      verdict: auditVerdict,
       policy_sha256: ctx.policy_sha256,
       evidence_ids: [],
       ...(ctx.overrideTicketId ? { override_ticket_id: ctx.overrideTicketId } : {}),
     });
   }
 
-  return { ok: true, report, exitCode: report.passed ? 0 : 3 };
+  return { ok: true, report, exitCode: report.passed ? 0 : isUnknownOnly ? 2 : 3 };
 }
 
 export async function runAuditVerify(
@@ -1059,6 +1071,7 @@ export async function runAuditManifestBatch(
       policy,
       cache: ctx.cache,
       route: "public",
+      signal: ctx.signal,
     });
     recordAdvisories(pubOsv.advisories);
     unknowns.push(...pubOsv.unknowns);
@@ -1072,6 +1085,7 @@ export async function runAuditManifestBatch(
       policy,
       cache: ctx.cache,
       route: "private",
+      signal: ctx.signal,
     });
     recordAdvisories(privOsv.advisories);
     unknowns.push(...privOsv.unknowns);

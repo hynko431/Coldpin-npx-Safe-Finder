@@ -38,6 +38,11 @@ workflows:
     mcp_tool: get_artifact_report
     input: ReportPageRequest
     output: PaginatedReportSlice
+resources:
+  - coldpin://policy/active
+  - coldpin://session/report-index
+  - ui://coldpin/evidence-card.html
+  - coldpin://reports/{report_id}
 input_artifacts:
   - PackageDiscoveryRequest
   - PackageArtifactRequest

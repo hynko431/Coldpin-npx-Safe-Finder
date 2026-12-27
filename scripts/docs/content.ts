@@ -171,6 +171,10 @@ export function loadRepoMetrics(repoRoot: string): RepoMetrics {
     license: string;
     repository: string;
   };
+  const pkgJson = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")) as {
+    scripts?: { test?: string };
+  };
+  const testSuitesCount = ((pkgJson.scripts?.test ?? "").match(/\.test\.ts\b/g) ?? []).length || 10;
   const schemaPin = JSON.parse(readFileSync(join(repoRoot, "catalog", "mcp-schema-pin.json"), "utf8")) as {
     tools_count: number;
     resources_count: number;
@@ -178,6 +182,7 @@ export function loadRepoMetrics(repoRoot: string): RepoMetrics {
     prompts_count: number;
     estimated_tokens: number;
     tools_list_chars: number;
+    instructions_chars?: number;
     catalog_sha256: string;
   };
   const agentsMdBytes = readFileSync(join(repoRoot, "rules", "AGENTS.md")).length;
@@ -215,19 +220,25 @@ export function loadRepoMetrics(repoRoot: string): RepoMetrics {
     mcpPromptsCount: schemaPin.prompts_count,
     mcpEstimatedTokens: schemaPin.estimated_tokens,
     mcpToolsListChars: schemaPin.tools_list_chars,
+    mcpInstructionsChars: schemaPin.instructions_chars ?? 0,
     mcpCatalogSha256: schemaPin.catalog_sha256,
     agentsMdBytes,
     compiledEsmCount,
     skillAttestedFiles: skillAttestedFiles || 18,
     pluginAttestedFiles: pluginAttestedFiles || 45,
-    coreTestCount: 42,
+    testSuitesCount,
     mutationCount,
     corpusFixtures,
     selfAuditRisk: riskMatch ? Number.parseInt(riskMatch[1]!, 10) : 16,
     selfAuditBlocking: blockMatch ? Number.parseInt(blockMatch[1]!, 10) : 0,
     selfAuditVerdict: verdictMatch?.[1] ?? "APPROVE",
     lastBuildDate,
-    sha256Sums: V160_SHA256SUMS,
+    sha256Sums: [
+      `# Canonical checksums for release v${pluginJson.version}:`,
+      `curl -fsSLO ${pluginJson.repository}/releases/download/v${pluginJson.version}/SHA256SUMS.txt`,
+      `sha256sum -c SHA256SUMS.txt`,
+      `gh attestation verify coldpin-antigravity.zip --repo hynko431/Coldpin-npx-Safe-Finder`,
+    ].join("\n"),
     hooksJsonText: readTrim("hooks.json"),
     mcpConfigText: readTrim("mcp_config.json"),
     privateRegistryConfigText: readTrim("examples/mcp_config.private-registry.example.json"),
@@ -545,7 +556,7 @@ export function buildDocPages(m: RepoMetrics): readonly DocPage[] {
                 {
                   pillar: "Verification & Releases",
                   title: "Benchmarks, Checksums & Provenance",
-                  description: `Live synced schema pin (${m.mcpEstimatedTokens.toLocaleString("en-US")} tokens), 38/38 mutation proofs, SS-03..SS-18 audit, and v${v} release provenance.`,
+                  description: `Live synced schema pin (${m.mcpEstimatedTokens.toLocaleString("en-US")} tokens), ${m.mutationCount}/${m.mutationCount} mutation proofs, SS-03..SS-18 audit, and v${v} release provenance.`,
                   href: "/docs/verification/",
                 },
               ],
@@ -1562,7 +1573,7 @@ export function buildDocPages(m: RepoMetrics): readonly DocPage[] {
       title: "7 MCP Tools, Resources & Prompts",
       shortTitle: "7 MCP Tools",
       description:
-        "Complete live-synced reference for Coldpin's 7 read-only MCP tools, 2 resources, 1 resource template, 2 prompts, and SHA-256 rug-pull schema pin.",
+        `Complete live-synced reference for Coldpin's ${m.mcpToolsCount} read-only MCP tools, ${m.mcpResourcesCount} resources (including coldpin://session/report-index), ${m.mcpTemplatesCount} resource template, ${m.mcpPromptsCount} prompts, initialize.instructions (${m.mcpInstructionsChars} chars), and SHA-256 rug-pull schema pin.`,
       lead: [
         "Coldpin exposes a static, plain-English MCP catalog (",
         { code: "MCP 2025-11-25" },
@@ -1570,19 +1581,27 @@ export function buildDocPages(m: RepoMetrics): readonly DocPage[] {
         { code: "2025-06-18" },
         ", ",
         { code: "2025-03-26" },
-        ") pinned cryptographically in ",
+        ") with a SHA-256-pinned ",
+        { code: "initialize.instructions" },
+        ` string (${m.mcpInstructionsChars} chars ASCII), pinned in `,
         { code: "catalog/mcp-schema-pin.json" },
         " at ",
-        { code: `${m.mcpEstimatedTokens.toLocaleString("en-US")} <= 1,800` },
+        { code: `${m.mcpEstimatedTokens.toLocaleString("en-US")} <= 2,100` },
         " estimated tokens (",
         { code: `${m.mcpToolsListChars.toLocaleString("en-US")} chars` },
-        "). Control-plane parameters (",
+        "). Recover active report IDs after context compaction via ",
+        { code: "coldpin://session/report-index" },
+        " or ",
+        { code: "get_artifact_report(section: \"index\")" },
+        ". Control-plane parameters (",
         { code: "policy_path" },
         ", writable ",
         { code: "audit_log_path" },
         ", ",
         { code: "override_ticket_id" },
-        ") are permanently omitted from tool schemas.",
+        ") are permanently omitted from tool schemas; ",
+        { code: "verify_confusion.private_scopes" },
+        " is additive only.",
       ],
       surfaces: ["Local stdio (lib/mcp.mjs)", "Self-Hosted HTTP (lib/mcp-http.mjs)", "Official MCP Registry"],
       keywords: [
@@ -1598,7 +1617,9 @@ export function buildDocPages(m: RepoMetrics): readonly DocPage[] {
         "resources",
         "prompts",
         "schema pin",
-        "1628",
+        "coldpin://session/report-index",
+        "initialize.instructions",
+        "private_scopes",
       ],
       sections: [
         {
@@ -2262,7 +2283,7 @@ export function buildDocPages(m: RepoMetrics): readonly DocPage[] {
         { code: "README.md" },
         ", manifest field, and Git commit message as hostile untrusted input. Verdicts are computed deterministically in TypeScript code outside LLM context.",
       ],
-      surfaces: ["v1.6.x Active Maintenance", "SARIF 2.1.0", "CycloneDX 1.5", "Sigma EDR"],
+      surfaces: [`v${v.split(".").slice(0, 2).join(".")}.x Active Maintenance`, "SARIF 2.1.0", "CycloneDX 1.5", "Sigma EDR"],
       keywords: [
         "security",
         "vulnerability",
@@ -2289,8 +2310,8 @@ export function buildDocPages(m: RepoMetrics): readonly DocPage[] {
               headers: ["Version Line", "Status"],
               nowrapCols: [0],
               rows: [
-                [[{ code: "1.6.x" }], ["Active maintenance (Antigravity >= v1.5.13 hooks; >= v2.34.0 MCP Apps; Node >= 24)"]],
-                [[{ code: "1.0.x – 1.5.x" }], ["Security fixes delivered via upgrade to ", { code: "1.6.x" }]],
+                [[{ code: `${v.split(".").slice(0, 2).join(".")}.x` }], ["Active maintenance (Antigravity >= v1.5.13 hooks; >= v2.34.0 MCP Apps; Node >= 24)"]],
+                [[{ code: "1.0.x – 1.6.x" }], ["Security fixes delivered via upgrade to ", { code: `${v.split(".").slice(0, 2).join(".")}.x` }]],
               ],
             },
             {
@@ -2348,7 +2369,7 @@ export function buildDocPages(m: RepoMetrics): readonly DocPage[] {
                 [["India DPDP Act 2023 & Rules 2025"], ["Data minimization & breach notification duties"], ["Zero telemetry, zero PII collection, pseudonymous ", { code: "actor_id_hash" }]],
                 [["EU Cyber Resilience Act (Reg. 2024/2847)"], ["24h early warning / 72h notification; SBOM obligations"], ["CycloneDX 1.5 SBOM + VEX (", { code: "--sbom" }, ") & SLSA provenance status"]],
                 [["EU NIS2 & GDPR Art. 33"], ["24h early warning (NIS2) / 72h breach notification"], ["Deterministic SARIF 2.1.0 (", { code: "--sarif" }, ") + ", { code: "audit-verify" }, " integrity proofs"]],
-                [["NIST SSDF & SOC 2"], ["Pre-execution supply-chain control & tamper-evident trails"], ["14-gate CI pipeline, dual DSSE attestations, and operator policy SHA-256"]],
+                [["NIST SSDF & SOC 2"], ["Pre-execution supply-chain control & tamper-evident trails"], ["15-gate CI pipeline, dual DSSE attestations, and operator policy SHA-256"]],
               ],
             },
           ],
@@ -2365,9 +2386,9 @@ export function buildDocPages(m: RepoMetrics): readonly DocPage[] {
       title: "Verification, Benchmarks & Provenance",
       shortTitle: "Verification & Benchmarks",
       description:
-        `Live-synced Coldpin verification gates: 49-fixture corpus (100% recall, 0% FPR), 38/38 mutation proofs, SkillSpector SS-03..SS-18, MCP schema pin, and v${v} release provenance.`,
+        `Live-synced Coldpin verification gates: ${m.corpusFixtures}-fixture corpus (100% recall, 0% FPR), ${m.mutationCount}/${m.mutationCount} mutation proofs, SkillSpector SS-03..SS-18, MCP schema pin, and v${v} release provenance.`,
       lead: [
-        "Every Coldpin release passes a cross-platform 14-gate pipeline across ",
+        "Every Coldpin release passes a cross-platform 15-gate pipeline across ",
         { code: "ubuntu-latest" },
         " and ",
         { code: "windows-latest" },
@@ -2388,11 +2409,8 @@ export function buildDocPages(m: RepoMetrics): readonly DocPage[] {
         "dsse",
         "skillspector",
         "mutations",
-        "1643",
         "SS-03",
         "SS-18",
-        "42/42",
-        "59/59",
       ],
       sections: [
         {
@@ -2403,8 +2421,8 @@ export function buildDocPages(m: RepoMetrics): readonly DocPage[] {
               kind: "spec-strip",
               ariaLabel: `Live synced Coldpin v${v} verification metrics`,
               items: [
-                { label: "MCP Schema Pin", value: `${m.mcpEstimatedTokens.toLocaleString("en-US")} / 1,800 tokens (${m.mcpToolsCount} tools)` },
-                { label: "Automated Tests", value: `${m.coreTestCount}/${m.coreTestCount} core + docs, badge & Tier-3 suites (59/59)` },
+                { label: "MCP Schema Pin", value: `${m.mcpEstimatedTokens.toLocaleString("en-US")} / 2,100 tokens (${m.mcpToolsCount} tools)` },
+                { label: "Automated Tests", value: `${m.testSuitesCount} test suites (npm test)` },
                 { label: "Mutation Proofs", value: `${m.mutationCount}/${m.mutationCount} regressions caught` },
                 { label: "SkillSpector Self-Audit", value: `${m.selfAuditVerdict} ${m.selfAuditRisk}/100 (${m.selfAuditBlocking} blocking)` },
               ],
@@ -2417,7 +2435,7 @@ export function buildDocPages(m: RepoMetrics): readonly DocPage[] {
               nowrapCols: [0, 1],
               rows: [
                 [["Compiled ESM Parity (", { code: "SS-13" }, ")"], [{ code: "npm run build" }], [`${m.compiledEsmCount} compiled LF lib/**/*.mjs files syntax-checked & 1:1 SHA-256 verified`]],
-                [["Deterministic Test Suites"], [{ code: "npm test" }], [`59/59 tests across 10 suites (${m.coreTestCount}/${m.coreTestCount} core/MCP/plugin/Phase-E + docs portal + badge function + Tier-3 harness/Dockerfile)`]],
+                [["Deterministic Test Suites"], [{ code: "npm test" }], [`${m.testSuitesCount} suites covering core/MCP/plugin/Phase-E, docs portal, badge function & Tier-3 harness/Dockerfile`]],
                 [["49-Fixture Security Corpus"], [{ code: "npm run bench:check" }], [`100.0% recall (28/28 adversarial), 0.0% FPR (0/21 benign), ${m.mutationCount}/${m.mutationCount} mutation proofs`]],
                 [["SkillSpector Self-Audit"], [{ code: "npm run audit:self" }], [`SS-03–SS-18: ${m.selfAuditVerdict} (risk ${m.selfAuditRisk}/100, ${m.selfAuditBlocking} blocking, 0 SARIF alerts)`]],
                 [["MCP Schema Rug-Pull Pin (", { code: "SS-11" }, ")"], [{ code: "catalog/mcp-schema-pin.json" }], [`${m.mcpToolsCount} tools, ${m.mcpResourcesCount} resources, ${m.mcpPromptsCount} prompts, ${m.mcpEstimatedTokens.toLocaleString("en-US")} tokens (${m.mcpCatalogSha256.slice(0, 12)}...)`]],

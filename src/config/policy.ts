@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { readCappedRegularFileSync } from "../core/path-confinement.ts";
+import { readCappedRegularFileSync, resolveConfinedPath } from "../core/path-confinement.ts";
 import type { HostCapabilities, PolicyConfig } from "../types.ts";
 
 const execFileAsync = promisify(execFile);
@@ -429,6 +429,8 @@ export interface LoadNpmrcOptions {
   pinnedNpmrcPath?: string;
   /** Whether workspace `.npmrc` files may contribute `registry` / `@scope:registry` mappings (default true). Workspace files NEVER contribute `:_authToken`. */
   includeWorkspaceRegistries?: boolean;
+  /** When defined (MCP mode), restrict `.npmrc` discovery strictly to non-symlink regular files within these authorized roots, excluding `$HOME/.npmrc` and `npm_config_registry`. */
+  mcpConfinedRoots?: readonly string[];
 }
 
 export function loadNpmrc(cwd: string, options: LoadNpmrcOptions = {}): NpmrcConfig {
@@ -438,9 +440,12 @@ export function loadNpmrc(cwd: string, options: LoadNpmrcOptions = {}): NpmrcCon
     auth_token_env_by_host: {},
   };
 
+  const isMcpConfined = options.mcpConfinedRoots !== undefined;
   const entries: Array<{ path: string; allowAuthTokens: boolean }> = [];
   const homeRc = join(homedir(), ".npmrc");
-  if (existsSync(homeRc)) entries.push({ path: homeRc, allowAuthTokens: true });
+  if (!isMcpConfined && existsSync(homeRc)) {
+    entries.push({ path: homeRc, allowAuthTokens: true });
+  }
 
   if (options.pinnedNpmrcPath) {
     const pinned = resolve(options.pinnedNpmrcPath);
@@ -451,17 +456,28 @@ export function loadNpmrc(cwd: string, options: LoadNpmrcOptions = {}): NpmrcCon
 
   const includeWs = options.includeWorkspaceRegistries ?? true;
   if (includeWs) {
+    const addWorkspaceCandidate = (candidatePath: string): void => {
+      if (candidatePath === homeRc || !existsSync(candidatePath)) return;
+      if (isMcpConfined) {
+        const confined = resolveConfinedPath(candidatePath, options.mcpConfinedRoots!, {
+          requireRegularFile: true,
+          rejectSymlink: true,
+          label: ".npmrc",
+        });
+        if (!confined.ok) return;
+        if (!entries.some((e) => e.path === confined.canonicalPath)) {
+          entries.push({ path: confined.canonicalPath, allowAuthTokens: false });
+        }
+        return;
+      }
+      entries.push({ path: candidatePath, allowAuthTokens: false });
+    };
+
     const gitRoot = findGitRoot(cwd);
     if (gitRoot && gitRoot !== resolve(cwd)) {
-      const rootRc = join(gitRoot, ".npmrc");
-      if (existsSync(rootRc) && rootRc !== homeRc) {
-        entries.push({ path: rootRc, allowAuthTokens: false });
-      }
+      addWorkspaceCandidate(join(gitRoot, ".npmrc"));
     }
-    const cwdRc = join(resolve(cwd), ".npmrc");
-    if (existsSync(cwdRc) && cwdRc !== homeRc) {
-      entries.push({ path: cwdRc, allowAuthTokens: false });
-    }
+    addWorkspaceCandidate(join(resolve(cwd), ".npmrc"));
   }
 
   for (const { path: rcPath, allowAuthTokens } of entries) {
@@ -497,7 +513,7 @@ export function loadNpmrc(cwd: string, options: LoadNpmrcOptions = {}): NpmrcCon
     }
   }
 
-  if (process.env["npm_config_registry"]) {
+  if (!isMcpConfined && process.env["npm_config_registry"]) {
     result.default_registry = process.env["npm_config_registry"].replace(/\/+$/, "");
   }
 

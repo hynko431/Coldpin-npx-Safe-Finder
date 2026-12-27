@@ -7,7 +7,7 @@ description: >-
   audit.jsonl logs, and cold-inspect any flagged packages without execution.
 license: Apache-2.0
 metadata:
-  version: "1.6.2"
+  version: "1.7.0"
   author: "hynko431"
   tags:
     - npx
@@ -23,7 +23,7 @@ Orchestrates a deterministic, strictly read-only audit of the current workspace'
 
 ## Execution Workflow
 
-1. **Read Policy Posture:** Query `coldpin://policy/active` to confirm active `policy_sha256`, `private_scopes`, `private_prefixes`, `denied_orgs`, and `offline_mode`.
+1. **Read Policy Posture:** Query `coldpin://policy/active` to confirm active `policy_sha256`, `private_scopes`, `private_prefixes`, `denied_orgs`, and `offline_mode`. After context compaction, recover active `report_id`s via `coldpin://session/report-index` or `get_artifact_report(section: "index")`.
 2. **Run Parallel Read-Only Aspect Audits:**
    - **Manifest & Lockfile Batch (`coldpin-manifest-auditor`):** Call `audit_manifest_batch` on workspace `package.json` (`<= 50` direct dependencies), check `truncated_at_cap`, and page flagged items via `get_artifact_report`.
    - **Dependency Confusion (`coldpin-confusion-auditor`):** Call `verify_confusion` on workspace `package.json` and `.npmrc` to flag unpinned private scopes, unscoped internal prefixes (`T1195.001`), and 1-edit private-scope lookalikes.

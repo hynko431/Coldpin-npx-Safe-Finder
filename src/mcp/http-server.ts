@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { cleanupActiveGitTempDirs } from "../analysis/parity-and-bisect.ts";
+import { defaultCacheDbPath, SplitPlaneCache } from "../cache/sqlite-store.ts";
 import type { OperatorRuntimeConfig } from "../core/workflows.ts";
 import { ENGINE_VERSION, type HostCapabilities } from "../types.ts";
 import {
@@ -11,12 +13,16 @@ import {
   PrincipalRateLimiter,
   type HttpAuthConfig,
 } from "./http-auth.ts";
-import { ColdpinMcpServer, loadOperatorConfigFromEnv } from "./server.ts";
+import { BoundedSemaphore, ColdpinMcpServer, loadOperatorConfigFromEnv } from "./server.ts";
 import { JSONRPC_ERRORS } from "./types.ts";
 
 const MAX_HTTP_BODY_BYTES = 1_048_576; // 1 MiB cap matching stdio framing limit
-const MAX_ACTIVE_SESSIONS = 64;
+const MAX_TOTAL_SESSIONS = 64;
+const MAX_SESSIONS_PER_PRINCIPAL = 8;
+const MAX_CONCURRENT_PER_PRINCIPAL = 2;
+const HTTP_REPORT_STORE_MAX_BYTES = 2 * 1024 * 1024; // 2 MiB per session (<= 128 MiB across 64 sessions)
 const SESSION_IDLE_TTL_MS = 30 * 60 * 1000;
+const SESSION_FULL_RETRY_AFTER_SEC = 5;
 
 export interface ColdpinHttpMcpServerOptions {
   readonly bindHost?: string;
@@ -119,6 +125,9 @@ export class ColdpinHttpMcpServer {
   private readonly operatorConfig: OperatorRuntimeConfig;
   private readonly hostCapabilities?: HostCapabilities;
   private readonly protectedResourceMetadata: Record<string, unknown>;
+  private readonly sharedCache: SplitPlaneCache;
+  private readonly sharedSemaphore: BoundedSemaphore;
+  private readonly activeHeavyByPrincipal = new Map<string, number>();
   private readonly sessions = new Map<string, HttpMcpSession>();
   private server: Server | null = null;
 
@@ -151,6 +160,10 @@ export class ColdpinHttpMcpServer {
     this.authenticator = new HttpBearerAuthenticator(opts.auth);
     this.rateLimiter = new PrincipalRateLimiter(opts.rateLimitPerMinute ?? 60, 60_000);
     this.operatorConfig = opts.operatorConfig ?? loadOperatorConfigFromEnv();
+    this.sharedCache = new SplitPlaneCache(
+      this.operatorConfig.cacheDir ? defaultCacheDbPath(this.operatorConfig.cacheDir) : defaultCacheDbPath(),
+    );
+    this.sharedSemaphore = new BoundedSemaphore(4, 16);
     this.hostCapabilities = opts.hostCapabilities;
     this.protectedResourceMetadata = buildProtectedResourceMetadata({
       resourceUrl: this.resourceUrl,
@@ -213,6 +226,12 @@ export class ColdpinHttpMcpServer {
     const closingSessions = Array.from(this.sessions.values());
     this.sessions.clear();
     await Promise.all(closingSessions.map((s) => s.server.shutdown()));
+    cleanupActiveGitTempDirs();
+    try {
+      this.sharedCache.close();
+    } catch {
+      // Ignore already-closed shared cache
+    }
     if (!this.server) return;
     const srv = this.server;
     this.server = null;
@@ -237,26 +256,12 @@ export class ColdpinHttpMcpServer {
     return this.allowedOriginSet.has(norm);
   }
 
-  private evictExpiredSessions(nowMs = Date.now()): void {
+  private pruneExpiredSessions(nowMs = Date.now()): void {
     for (const [sid, session] of this.sessions) {
       if (nowMs - session.lastAccessMs > SESSION_IDLE_TTL_MS) {
         this.sessions.delete(sid);
         void session.server.shutdown();
       }
-    }
-    while (this.sessions.size >= MAX_ACTIVE_SESSIONS) {
-      let oldestId: string | null = null;
-      let oldestMs = Infinity;
-      for (const [sid, s] of this.sessions) {
-        if (s.lastAccessMs < oldestMs) {
-          oldestMs = s.lastAccessMs;
-          oldestId = sid;
-        }
-      }
-      if (!oldestId) break;
-      const evicted = this.sessions.get(oldestId);
-      this.sessions.delete(oldestId);
-      if (evicted) void evicted.server.shutdown();
     }
   }
 
@@ -264,9 +269,12 @@ export class ColdpinHttpMcpServer {
     requestedSessionId: string | undefined,
     principalHash: string,
     isInitialize: boolean,
-  ): { ok: true; session: HttpMcpSession } | { ok: false; status: 400 | 403 | 404; message: string } {
+  ):
+    | { ok: true; session: HttpMcpSession }
+    | { ok: false; status: 400 | 403 | 404 | 503; message: string; retryAfterSec?: number } {
     const nowMs = Date.now();
-    this.evictExpiredSessions(nowMs);
+    // TTL expiry pruning ONLY (never trigger capacity eviction on existing-session lookups)
+    this.pruneExpiredSessions(nowMs);
 
     if (requestedSessionId) {
       const existing = this.sessions.get(requestedSessionId);
@@ -284,10 +292,40 @@ export class ColdpinHttpMcpServer {
       return { ok: false, status: 400, message: "Missing Mcp-Session-Id header; send 'initialize' first." };
     }
 
+    // Per-principal admission cap: evict ONLY requesting principal's own oldest session before global check
+    let principalCount = 0;
+    let oldestPrincipalSessionId: string | null = null;
+    let oldestPrincipalMs = Infinity;
+    for (const [sid, s] of this.sessions) {
+      if (s.principalHash === principalHash) {
+        principalCount++;
+        if (s.lastAccessMs < oldestPrincipalMs) {
+          oldestPrincipalMs = s.lastAccessMs;
+          oldestPrincipalSessionId = sid;
+        }
+      }
+    }
+    if (principalCount >= MAX_SESSIONS_PER_PRINCIPAL && oldestPrincipalSessionId) {
+      const evicted = this.sessions.get(oldestPrincipalSessionId);
+      this.sessions.delete(oldestPrincipalSessionId);
+      if (evicted) void evicted.server.shutdown();
+    } else if (this.sessions.size >= MAX_TOTAL_SESSIONS) {
+      return {
+        ok: false,
+        status: 503,
+        message: "Server session capacity reached; retry later.",
+        retryAfterSec: SESSION_FULL_RETRY_AFTER_SEC,
+      };
+    }
+
     const sessionId = randomBytes(24).toString("hex");
     const mcpServer = new ColdpinMcpServer({
       operatorConfig: this.operatorConfig,
       hijackProcessStdio: false,
+      cache: this.sharedCache,
+      semaphore: this.sharedSemaphore,
+      reportStoreMaxBytes: HTTP_REPORT_STORE_MAX_BYTES,
+      skipGlobalGitCleanup: true,
       hostCapabilities: this.hostCapabilities,
     });
     const session: HttpMcpSession = {
@@ -432,19 +470,62 @@ export class ColdpinHttpMcpServer {
       return;
     }
 
-    const isInitialize =
-      Boolean(parsed) &&
-      typeof parsed === "object" &&
-      !Array.isArray(parsed) &&
-      (parsed as Record<string, unknown>)["method"] === "initialize";
+    const rpcObj =
+      Boolean(parsed) && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null;
+    const isInitialize = rpcObj?.["method"] === "initialize";
 
     const sessionRes = this.getOrCreateSession(sessionIdHeader, authResult.principalHash, isInitialize);
     if (!sessionRes.ok) {
-      writeJsonResponse(res, sessionRes.status, { error: "session_error", message: sessionRes.message });
+      writeJsonResponse(
+        res,
+        sessionRes.status,
+        { error: "session_error", message: sessionRes.message },
+        sessionRes.retryAfterSec !== undefined ? { "Retry-After": String(sessionRes.retryAfterSec) } : {},
+      );
       return;
     }
 
-    const rpcReply = await sessionRes.session.server.dispatchJsonRpc(parsed);
+    // Per-principal in-flight concurrency gate strictly for heavy tools/call (exempting get_artifact_report)
+    const rpcParams =
+      rpcObj?.["params"] && typeof rpcObj["params"] === "object" && !Array.isArray(rpcObj["params"])
+        ? (rpcObj["params"] as Record<string, unknown>)
+        : null;
+    const isHeavyToolCall =
+      rpcObj?.["method"] === "tools/call" && rpcParams?.["name"] !== "get_artifact_report";
+
+    if (isHeavyToolCall) {
+      const current = this.activeHeavyByPrincipal.get(authResult.principalHash) ?? 0;
+      if (current >= MAX_CONCURRENT_PER_PRINCIPAL) {
+        writeJsonResponse(
+          res,
+          200,
+          {
+            jsonrpc: "2.0",
+            id: (rpcObj?.["id"] as string | number | null | undefined) ?? null,
+            error: {
+              code: JSONRPC_ERRORS.SERVER_BUSY,
+              message: "Too many concurrent requests for this principal; retry shortly.",
+            },
+          },
+          { "Mcp-Session-Id": sessionRes.session.id },
+        );
+        return;
+      }
+      this.activeHeavyByPrincipal.set(authResult.principalHash, current + 1);
+    }
+
+    let rpcReply;
+    try {
+      rpcReply = await sessionRes.session.server.dispatchJsonRpc(parsed);
+    } finally {
+      if (isHeavyToolCall) {
+        const next = (this.activeHeavyByPrincipal.get(authResult.principalHash) ?? 1) - 1;
+        if (next <= 0) this.activeHeavyByPrincipal.delete(authResult.principalHash);
+        else this.activeHeavyByPrincipal.set(authResult.principalHash, next);
+      }
+    }
     if (rpcReply === null) {
       res.writeHead(202, {
         "Mcp-Session-Id": sessionRes.session.id,

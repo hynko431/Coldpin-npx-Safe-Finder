@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { sanitizeUntrustedText, triageUnpackedEntries } from "../src/analysis/static-triage.ts";
+import { intersectAuthorizedRoots, redactHomePath } from "../src/core/path-confinement.ts";
 import { buildFactCacheKey, SplitPlaneCache } from "../src/cache/sqlite-store.ts";
 import { appendAuditEvent, verifyAuditLog } from "../src/compliance/audit-log.ts";
 import { DEFAULT_POLICY, loadNpmrc, routeRegistry } from "../src/config/policy.ts";
+import { runVerifyConfusion } from "../src/core/workflows.ts";
+import { auditDependencyConfusion } from "../src/intel/registry-osv.ts";
 import { detectTyposquatPrimitives } from "../src/discovery/slopsquat-guard.ts";
 import { unpackTarballInMemory } from "../src/quarantine/safe-unpack.ts";
 import {
@@ -315,6 +318,108 @@ describe("Static Triage, Taint Analysis, Prompt-Injection Isolation & Enterprise
       assert.equal(report.local_workspace_compromised?.matched_version, "1.2.3");
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("strips C1/bidi/line-sep chars, normalizes redactHomePath separators, and enforces strictClientRoots", () => {
+    assert.equal(sanitizeUntrustedText("a\u0085\u009b\u061c\u2028\u2029b"), "a b");
+    const home = homedir();
+    const mixedPath = `${home.replace(/\\/g, "/")}/sub\\file.json`;
+    assert.equal(redactHomePath(mixedPath), "~/sub/file.json");
+
+    const opDir = mkdtempSync(join(tmpdir(), "coldpin-op-root-"));
+    try {
+      assert.deepEqual(intersectAuthorizedRoots(["/nonexistent-root-xyz"], [opDir], true), []);
+      assert.equal(intersectAuthorizedRoots(["/nonexistent-root-xyz"], [opDir], false).length, 1);
+    } finally {
+      rmSync(opDir, { recursive: true, force: true });
+    }
+  });
+
+  it("enforces npmrc-only verify_confusion pinning, fail-closed empty policy, private_registries union, and MCP root confinement", async () => {
+    const ws = mkdtempSync(join(tmpdir(), "coldpin-vc-"));
+    const auditLog = join(ws, "audit.jsonl");
+    try {
+      writeFileSync(
+        join(ws, "package.json"),
+        JSON.stringify({ name: "app", version: "1.0.0", dependencies: { "@acme-internal/cli": "^1.0.0" } }),
+      );
+      // 1. Empty policy fails closed (exit 2 + UNVERIFIABLE_UNKNOWN audit verdict)
+      const emptyRes = await runVerifyConfusion(
+        {
+          requestId: "req-empty",
+          invokerSurface: "mcp",
+          policy: { ...DEFAULT_POLICY, private_scopes: [], private_prefixes: [], private_registries: {}, offline_mode: true },
+          policy_sha256: "0".repeat(64),
+          npmrc: loadNpmrc(ws, { mcpConfinedRoots: [ws] }),
+          workspaceRoots: [ws],
+          enforceRootConfinement: true,
+          allowPublicProbe: false,
+          auditLogPath: auditLog,
+          hostCapabilities: DUMMY_CAPS,
+        },
+        { manifestPath: join(ws, "package.json"), allowPublicProbe: false },
+      );
+      assert.equal(emptyRes.ok, true);
+      assert.equal(emptyRes.exitCode, 2);
+      assert.equal(emptyRes.report.passed, false);
+      assert.ok(emptyRes.report.unknowns.some((u) => u.startsWith("NO_PRIVATE_SCOPES_CONFIGURED")));
+      assert.ok(readFileSync(auditLog, "utf8").includes("UNVERIFIABLE_UNKNOWN"));
+
+      // 2. policy.private_registries does NOT mask missing .npmrc pin, and its keys ARE audited
+      const regOnlyRes = await runVerifyConfusion(
+        {
+          requestId: "req-regonly",
+          invokerSurface: "mcp",
+          policy: {
+            ...DEFAULT_POLICY,
+            private_scopes: [],
+            private_registries: { "@acme-internal": "https://npm.acme.internal/" },
+            offline_mode: true,
+          },
+          policy_sha256: "0".repeat(64),
+          npmrc: loadNpmrc(ws, { mcpConfinedRoots: [ws] }),
+          workspaceRoots: [ws],
+          enforceRootConfinement: true,
+          allowPublicProbe: false,
+          hostCapabilities: DUMMY_CAPS,
+        },
+        { manifestPath: join(ws, "package.json"), allowPublicProbe: false },
+      );
+      assert.equal(regOnlyRes.ok, true);
+      assert.equal(regOnlyRes.exitCode, 3);
+      assert.ok(regOnlyRes.report.findings.some((f) => f.issue === "UNPINNED_PRIVATE_SCOPE"));
+
+      // 3. Additive private_scopes catches unpinned scope even with empty policy
+      const additiveRes = await auditDependencyConfusion({
+        cwd: ws,
+        manifestPath: join(ws, "package.json"),
+        policy: { ...DEFAULT_POLICY, private_scopes: [], private_registries: {}, offline_mode: true },
+        extraPrivateScopes: ["@acme-internal"],
+        mcpConfinedRoots: [ws],
+      });
+      assert.equal(additiveRes.passed, false);
+      assert.ok(additiveRes.findings.some((f) => f.issue === "UNPINNED_PRIVATE_SCOPE"));
+
+      // 4. Adding .npmrc pin clears finding; npm_config_registry ignored in MCP mode
+      process.env["npm_config_registry"] = "https://env-override.example/";
+      try {
+        writeFileSync(join(ws, ".npmrc"), "@acme-internal:registry=https://npm.acme.internal/\n");
+        const rcConfined = loadNpmrc(ws, { mcpConfinedRoots: [ws] });
+        assert.equal(rcConfined.default_registry, undefined);
+        const pinnedRes = await auditDependencyConfusion({
+          cwd: ws,
+          manifestPath: join(ws, "package.json"),
+          policy: { ...DEFAULT_POLICY, private_scopes: ["@acme-internal"], offline_mode: true },
+          mcpConfinedRoots: [ws],
+        });
+        assert.equal(pinnedRes.passed, true);
+        assert.equal(pinnedRes.findings.length, 0);
+      } finally {
+        delete process.env["npm_config_registry"];
+      }
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
     }
   });
 });
