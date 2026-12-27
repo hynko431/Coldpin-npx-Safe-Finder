@@ -10,3 +10,4 @@ audit.jsonl
 Thumbs.db
 __pycache__/
 *.pyc
+docs/Mails/
