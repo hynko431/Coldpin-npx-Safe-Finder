@@ -18,6 +18,7 @@ Inspect `npx` packages cold in memory. Pin clean releases with verifiable eviden
   </a>
   <a href="https://m8ven.ai/mcp/hynko431-coldpin-npx-safe-finder-yksxpp?s=readme"><img height="20" src="https://m8ven.ai/badge/mcp/hynko431-coldpin-npx-safe-finder-yksxpp?v=646b36986a4cb8051eb18e5681fbf13f&variant=verified" alt="M8ven Score" /></a>
   <a href="https://glama.ai/mcp/servers/hynko431/Coldpin-npx-Safe-Finder"><img height="20" src="https://glama.ai/mcp/servers/hynko431/Coldpin-npx-Safe-Finder/badges/score.svg" alt="Coldpin MCP server – quality and maintenance score on Glama" /></a>
+  <a href="https://serverdex.io/server/io-github-hynko431-coldpin?utm_source=badge"><img height="20" src="https://serverdex.io/brand/badge.svg" alt="Coldpin — listed on Serverdex" /></a>
 </p>
 
 <p>

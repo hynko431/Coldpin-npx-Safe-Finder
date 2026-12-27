@@ -735,6 +735,7 @@ function renderFooterHtml(docsRoot: "." | "../..", m: RepoMetrics): string {
         <a href="${escapeHtml(relHref(docsRoot, "/docs/faq/"))}">FAQ</a>
         <a href="${escapeHtml(docsRoot)}/llms.txt">llms.txt</a>
         <a href="${escapeHtml(m.repoUrl)}" rel="noopener noreferrer">GitHub</a>
+        <a href="https://serverdex.io/server/io-github-hynko431-coldpin?utm_source=badge" rel="noopener noreferrer">Serverdex</a>
       </div>
     </div>
     <p class="footer-disclaimer">
