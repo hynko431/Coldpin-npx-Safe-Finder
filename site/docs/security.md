@@ -1,6 +1,6 @@
 # Security Policy & Compliance Reference
 
-> **Coldpin v1.6.2** · Section: Enterprise & Security · Available on: v1.6.x Active Maintenance, SARIF 2.1.0, CycloneDX 1.5, Sigma EDR
+> **Coldpin v1.7.0** · Section: Enterprise & Security · Available on: v1.7.x Active Maintenance, SARIF 2.1.0, CycloneDX 1.5, Sigma EDR
 > Canonical HTML: https://coldpin-docs.pages.dev/docs/security/
 
 Coldpin treats every scanned npm tarball, `README.md`, manifest field, and Git commit message as hostile untrusted input. Verdicts are computed deterministically in TypeScript code outside LLM context.
@@ -9,8 +9,8 @@ Coldpin treats every scanned npm tarball, `README.md`, manifest field, and Git c
 
 | Version Line | Status |
 | --- | --- |
-| `1.6.x` | Active maintenance (Antigravity >= v1.5.13 hooks; >= v2.34.0 MCP Apps; Node >= 24) |
-| `1.0.x – 1.5.x` | Security fixes delivered via upgrade to `1.6.x` |
+| `1.7.x` | Active maintenance (Antigravity >= v1.5.13 hooks; >= v2.34.0 MCP Apps; Node >= 24) |
+| `1.0.x – 1.6.x` | Security fixes delivered via upgrade to `1.7.x` |
 
 > **DANGER — Confidential Security Reporting:** Do not open a public GitHub issue with weaponized exploit chains or live malicious URLs. Submit confidential reports via [GitHub Private Vulnerability Reporting](https://github.com/hynko431/Coldpin-npx-Safe-Finder/security/advisories/new) with a minimal synthetic fixture tarball, redacted CLI command, expected vs. observed verdict, Node version, and commit SHA. Triage target: 2 business days [Typical].
 
@@ -32,8 +32,8 @@ When malicious indicators or lockfile exposure are confirmed, `rules/coldpin-inc
 | India DPDP Act 2023 & Rules 2025 | Data minimization & breach notification duties | Zero telemetry, zero PII collection, pseudonymous `actor_id_hash` |
 | EU Cyber Resilience Act (Reg. 2024/2847) | 24h early warning / 72h notification; SBOM obligations | CycloneDX 1.5 SBOM + VEX (`--sbom`) & SLSA provenance status |
 | EU NIS2 & GDPR Art. 33 | 24h early warning (NIS2) / 72h breach notification | Deterministic SARIF 2.1.0 (`--sarif`) + `audit-verify` integrity proofs |
-| NIST SSDF & SOC 2 | Pre-execution supply-chain control & tamper-evident trails | 14-gate CI pipeline, dual DSSE attestations, and operator policy SHA-256 |
+| NIST SSDF & SOC 2 | Pre-execution supply-chain control & tamper-evident trails | 15-gate CI pipeline, dual DSSE attestations, and operator policy SHA-256 |
 
 ---
 
-*Coldpin v1.6.2 (Apache-2.0). Static triage does not replace runtime isolation or human judgment.*
+*Coldpin v1.7.0 (Apache-2.0). Static triage does not replace runtime isolation or human judgment.*

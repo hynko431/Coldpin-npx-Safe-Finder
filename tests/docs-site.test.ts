@@ -290,13 +290,13 @@ describe("Coldpin Documentation Portal v2 (Deterministic Build, Hook Parity, Lin
     }
   });
 
-  it("ships crawler/AI artifacts, all 17 .md twins, MCP schema token & v1.6.2 parity, 320px CSS guards, safe prompts & read-only WebMCP", () => {
+  it("ships crawler/AI artifacts, all 17 .md twins, MCP schema token & version parity, 320px CSS guards, safe prompts & read-only WebMCP", () => {
     const pluginJson = JSON.parse(readFileSync(join(REPO_ROOT, "plugin.json"), "utf8")) as { version: string };
     const schemaPin = JSON.parse(readFileSync(join(REPO_ROOT, "catalog", "mcp-schema-pin.json"), "utf8")) as {
       estimated_tokens: number;
     };
-    assert.equal(pluginJson.version, "1.6.2");
-    assert.ok(schemaPin.estimated_tokens > 0 && schemaPin.estimated_tokens <= 1800, `Unexpected token count: ${schemaPin.estimated_tokens}`);
+    assert.ok(/^\d+\.\d+\.\d+$/.test(pluginJson.version), `Invalid semver: ${pluginJson.version}`);
+    assert.ok(schemaPin.estimated_tokens > 0 && schemaPin.estimated_tokens <= 2100, `Unexpected token count: ${schemaPin.estimated_tokens}`);
 
     // Required top-level files
     for (const req of ["404.html", "robots.txt", "sitemap.xml", "llms.txt", "search-index.json", "theme-init.js", "hook-eval.js", "styles.css", "app.js", "_headers"]) {
@@ -347,19 +347,23 @@ describe("Coldpin Documentation Portal v2 (Deterministic Build, Hook Parity, Lin
       }
     }
 
-    // Live MCP schema pin token count & v1.6.0 parity + zero stale 1,563 anywhere in site/
+    // Live MCP schema pin token count & version parity + report-index + zero stale counts anywhere in site/
     const expectedTokens = schemaPin.estimated_tokens.toLocaleString("en-US");
     const verifHtml = readFileSync(join(SITE_DIR, "docs", "verification", "index.html"), "utf8");
     const mcpHtml = readFileSync(join(SITE_DIR, "docs", "mcp-tools", "index.html"), "utf8");
     assert.ok(verifHtml.includes(expectedTokens), `Verification page must display live ${expectedTokens} MCP tokens`);
     assert.ok(verifHtml.includes(`v${pluginJson.version}`), `Verification page must display v${pluginJson.version}`);
     assert.ok(mcpHtml.includes(expectedTokens), `MCP tools page must display live ${expectedTokens} MCP tokens`);
+    assert.ok(mcpHtml.includes("coldpin://session/report-index"), "MCP tools page must document coldpin://session/report-index");
+    assert.ok(verifHtml.includes(`releases/download/v${pluginJson.version}/SHA256SUMS.txt`), "Verification page must link canonical SHA256SUMS.txt");
 
     for (const sf of walkFiles(SITE_DIR)) {
       if (sf.endsWith(".html") || sf.endsWith(".md")) {
         const content = readFileSync(sf, "utf8");
         if (!sf.includes("changelog")) {
           assert.ok(!content.includes("1,563"), `Stale 1,563 token count leaked into ${sf}`);
+          assert.ok(!content.includes("1,628"), `Stale 1,628 token count leaked into ${sf}`);
+          assert.ok(!content.includes("1,643"), `Stale 1,643 token count leaked into ${sf}`);
         }
       }
     }
@@ -576,8 +580,8 @@ describe("Coldpin Documentation Portal v2 (Deterministic Build, Hook Parity, Lin
 
     const shaRes = await byName.get("get_coldpin_release_checksums")!.execute({});
     assert.ok(shaRes.content[0]!.text.length <= 1500);
-    const shaParsed = JSON.parse(shaRes.content[0]!.text) as { sha256sums: string };
-    assert.ok(shaParsed.sha256sums.includes("7983b4d4f02cf556de1de458e986d0d6394030f360722bc6e645feeee0ef2822"));
+    const shaParsed = JSON.parse(shaRes.content[0]!.text) as { version: string; sha256sums: string };
+    assert.ok(shaParsed.sha256sums.includes(`releases/download/v${shaParsed.version}/SHA256SUMS.txt`));
 
     // 3. Test app.js WITHOUT hook-eval.js (404.html runtime): omit broken simulate_coldpin_hook registration
     const notFoundRegistered: Array<{ name: string }> = [];

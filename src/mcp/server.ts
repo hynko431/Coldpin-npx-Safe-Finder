@@ -2,6 +2,11 @@ import { randomUUID } from "node:crypto";
 import { delimiter } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { cleanupActiveGitTempDirs } from "../analysis/parity-and-bisect.ts";
+import {
+  isSafeNpmPackageName,
+  isSafeNpmVersion,
+  sanitizeUntrustedText,
+} from "../analysis/static-triage.ts";
 import { defaultCacheDbPath, SplitPlaneCache } from "../cache/sqlite-store.ts";
 import {
   hasSecretLikeDiscoveryToken,
@@ -14,6 +19,7 @@ import {
   canonicalizeAuthorizedRoots,
   intersectAuthorizedRoots,
   parseFileUriToPath,
+  redactHomePath,
 } from "../core/path-confinement.ts";
 import {
   runAuditManifestBatch,
@@ -44,9 +50,25 @@ import {
   EVIDENCE_CARD_UI_URI,
   renderEvidenceCardAppHtml,
 } from "./evidence-card-app.ts";
-import { BoundedReportStore, REPORT_TEXT_CHUNK_MAX_BYTES, sliceUtf8Safe } from "./report-store.ts";
+import {
+  BoundedReportStore,
+  REPORT_STORE_MAX_ENTRIES,
+  REPORT_STORE_TTL_MS,
+  REPORT_TEXT_CHUNK_MAX_BYTES,
+  sliceUtf8Safe,
+  type StoredReportMetadataEntry,
+  type StorePutResult,
+} from "./report-store.ts";
 import { StdioJsonRpcTransport } from "./stdio-transport.ts";
-import { MCP_PROMPTS, MCP_RESOURCES, MCP_RESOURCE_TEMPLATES, MCP_TOOLS, REPO_URL_SCHEMA_RE } from "./tool-catalog.ts";
+import {
+  MCP_PROMPTS,
+  MCP_RESOURCES,
+  MCP_RESOURCE_TEMPLATES,
+  MCP_SERVER_INSTRUCTIONS,
+  MCP_TOOLS,
+  REPO_URL_SCHEMA_RE,
+  SESSION_REPORT_INDEX_URI,
+} from "./tool-catalog.ts";
 import {
   JSONRPC_ERRORS,
   SUPPORTED_PROTOCOL_VERSIONS,
@@ -66,8 +88,10 @@ interface JsonRpcReplySink {
 const SUMMARY_MAX_BYTES = 6144;
 const BATCH_SUMMARY_MAX_BYTES = 2000;
 const FULL_PAYLOAD_HARD_CAP_BYTES = 48 * 1024;
+const SESSION_INDEX_MAX_BYTES = 8192;
 const DEFAULT_MAX_CONCURRENT = 4;
 const DEFAULT_MAX_QUEUE = 16;
+const PRIVATE_SCOPE_RE = /^@[a-z0-9._-]{1,127}$/;
 
 function isTruthyEnv(val: string | undefined): boolean {
   if (!val) return false;
@@ -93,7 +117,7 @@ export function loadOperatorConfigFromEnv(env: NodeJS.ProcessEnv = process.env):
   };
 }
 
-class BoundedSemaphore {
+export class BoundedSemaphore {
   private active = 0;
   private readonly queue: Array<{
     resolve: () => void;
@@ -263,7 +287,11 @@ function fitJsonSummaryWithinBudget(
   return { obj: minimal, text: JSON.stringify(minimal) };
 }
 
-function buildInspectSummary(report: PackageInspectionReport, reportId: string): {
+function buildInspectSummary(
+  report: PackageInspectionReport,
+  reportId: string | null,
+  extra?: Record<string, unknown>,
+): {
   obj: Record<string, unknown>;
   text: string;
 } {
@@ -272,6 +300,7 @@ function buildInspectSummary(report: PackageInspectionReport, reportId: string):
   return fitJsonSummaryWithinBudget((obsLim, unkLim, detailChars) => ({
     schema_version: "1",
     report_id: reportId,
+    ...(extra ?? {}),
     package_name: report.title.package_name,
     version: report.title.version,
     verdict: report.verdict,
@@ -318,13 +347,18 @@ function buildInspectSummary(report: PackageInspectionReport, reportId: string):
   }));
 }
 
-function buildDiscoverSummary(report: DiscoveryCardList, reportId: string): {
+function buildDiscoverSummary(
+  report: DiscoveryCardList,
+  reportId: string | null,
+  extra?: Record<string, unknown>,
+): {
   obj: Record<string, unknown>;
   text: string;
 } {
   return fitJsonSummaryWithinBudget((candLim, blkLim, detailChars) => ({
     schema_version: "1",
     report_id: reportId,
+    ...(extra ?? {}),
     query: truncateText(report.query, 96),
     registry_route: report.registry_route,
     candidates: report.candidates.slice(0, Math.max(candLim, 1)).map((c) => ({
@@ -348,13 +382,18 @@ function buildDiscoverSummary(report: DiscoveryCardList, reportId: string): {
   }));
 }
 
-function buildAnchorSummary(decision: SafeAnchorDecision, reportId: string): {
+function buildAnchorSummary(
+  decision: SafeAnchorDecision,
+  reportId: string | null,
+  extra?: Record<string, unknown>,
+): {
   obj: Record<string, unknown>;
   text: string;
 } {
   return fitJsonSummaryWithinBudget((altLim, unkLim, detailChars) => ({
     schema_version: "1",
     report_id: reportId,
+    ...(extra ?? {}),
     package_name: decision.package_name,
     recommended_action: decision.recommended_action,
     compromised_latest: {
@@ -390,7 +429,11 @@ function buildAnchorSummary(decision: SafeAnchorDecision, reportId: string): {
   }));
 }
 
-function buildBatchSummary(report: ManifestBatchReport, reportId: string): {
+function buildBatchSummary(
+  report: ManifestBatchReport,
+  reportId: string | null,
+  extra?: Record<string, unknown>,
+): {
   obj: Record<string, unknown>;
   text: string;
 } {
@@ -398,6 +441,7 @@ function buildBatchSummary(report: ManifestBatchReport, reportId: string): {
     (flagLim, unkLim, detailChars) => ({
       schema_version: "1",
       report_id: reportId,
+      ...(extra ?? {}),
       manifest_path: truncateText(report.manifest_path, 120),
       total_declared: report.total_declared,
       evaluated_count: report.evaluated_count,
@@ -421,9 +465,15 @@ function buildBatchSummary(report: ManifestBatchReport, reportId: string): {
   );
 }
 
-function buildResourceConstraintResult(reportId: string, section: string, totalBytes: number): McpToolCallResult {
+function buildResourceConstraintResult(
+  reportId: string,
+  section: string,
+  totalBytes: number,
+  extra?: Record<string, unknown>,
+): McpToolCallResult {
   const payload = {
     schema_version: "1",
+    ...(extra ?? {}),
     resource_constraint: true,
     report_id: reportId,
     section,
@@ -442,6 +492,56 @@ function buildResourceConstraintResult(reportId: string, section: string, totalB
   };
 }
 
+function buildCancelledResult(): McpToolCallResult {
+  return {
+    content: [{ type: "text", text: "Request cancelled due to workspace roots change or client cancellation." }],
+    isError: true,
+  };
+}
+
+interface SessionReportIndexEntry {
+  report_id: string;
+  kind: StoredReportMetadataEntry["kind"];
+  target: string;
+  created_at_utc: string;
+  sections: string[];
+}
+
+function sectionsForKind(kind: StoredReportMetadataEntry["kind"]): string[] {
+  if (kind === "inspect") return ["observations", "iocs", "unknowns", "card", "sarif", "sbom"];
+  if (kind === "anchor") return ["observations", "unknowns", "commits"];
+  return ["observations", "unknowns"];
+}
+
+function buildSessionReportEntries(entries: StoredReportMetadataEntry[]): SessionReportIndexEntry[] {
+  return entries.map((e) => {
+    let target = "[untrusted-manifest-name]";
+    if (e.payload.kind === "inspect") {
+      const name = e.payload.report.title.package_name;
+      const ver = e.payload.report.title.version;
+      target =
+        isSafeNpmPackageName(name) && isSafeNpmVersion(ver)
+          ? `${name}@${ver}`
+          : "[untrusted-manifest-name]";
+    } else if (e.payload.kind === "discover") {
+      target = sanitizeUntrustedText(e.payload.report.query, 96);
+    } else if (e.payload.kind === "anchor") {
+      const name = e.payload.decision.package_name;
+      target = isSafeNpmPackageName(name) ? name : "[untrusted-manifest-name]";
+    } else {
+      target = sanitizeUntrustedText(e.payload.report.manifest_path, 96);
+    }
+    if (target.length > 96) target = `${target.slice(0, 93)}...`;
+    return {
+      report_id: e.id,
+      kind: e.kind,
+      target,
+      created_at_utc: new Date(e.createdAt).toISOString(),
+      sections: sectionsForKind(e.kind),
+    };
+  });
+}
+
 export interface ColdpinMcpServerOptions {
   operatorConfig?: OperatorRuntimeConfig;
   input?: Readable;
@@ -451,6 +551,10 @@ export interface ColdpinMcpServerOptions {
   maxConcurrent?: number;
   maxQueue?: number;
   reportStore?: BoundedReportStore;
+  reportStoreMaxBytes?: number;
+  cache?: SplitPlaneCache;
+  semaphore?: BoundedSemaphore;
+  skipGlobalGitCleanup?: boolean;
   hostCapabilities?: HostCapabilities;
 }
 
@@ -458,27 +562,42 @@ export class ColdpinMcpServer {
   private readonly operatorConfig: OperatorRuntimeConfig;
   private readonly transport: StdioJsonRpcTransport;
   private readonly cache: SplitPlaneCache;
+  private readonly ownsCache: boolean;
+  private readonly skipGlobalGitCleanup: boolean;
   private readonly reportStore: BoundedReportStore;
   private readonly semaphore: BoundedSemaphore;
 
   private state: McpLifecycleState = "UNINITIALIZED";
   private negotiatedProtocol: SupportedProtocolVersion = SUPPORTED_PROTOCOL_VERSIONS[0];
   private clientSupportsRoots = false;
+  private clientRootsState: "unqueried" | "synced" | "failed" = "unqueried";
+  private rootsEpoch = 0;
+  private rootsSyncInFlight: Promise<void> | null = null;
+  private rootsSyncDirty = false;
   private clientName: string | undefined;
   private clientRoots: string[] = [];
   private effectiveRoots: string[];
   private hostCapabilitiesPromise: Promise<HostCapabilities> | null = null;
-  private readonly inFlightControllers = new Map<string, AbortController>();
+  private readonly inFlightControllers = new Map<string, { controller: AbortController; epoch: number | null }>();
   private shutdownComplete = false;
 
   constructor(opts: ColdpinMcpServerOptions = {}) {
     this.operatorConfig = opts.operatorConfig ?? loadOperatorConfigFromEnv();
     this.effectiveRoots = canonicalizeAuthorizedRoots(this.operatorConfig.allowedRoots);
-    this.cache = new SplitPlaneCache(
-      this.operatorConfig.cacheDir ? defaultCacheDbPath(this.operatorConfig.cacheDir) : defaultCacheDbPath(),
-    );
-    this.reportStore = opts.reportStore ?? new BoundedReportStore();
-    this.semaphore = new BoundedSemaphore(opts.maxConcurrent, opts.maxQueue);
+    if (opts.cache) {
+      this.cache = opts.cache;
+      this.ownsCache = false;
+    } else {
+      this.cache = new SplitPlaneCache(
+        this.operatorConfig.cacheDir ? defaultCacheDbPath(this.operatorConfig.cacheDir) : defaultCacheDbPath(),
+      );
+      this.ownsCache = true;
+    }
+    this.skipGlobalGitCleanup = opts.skipGlobalGitCleanup ?? false;
+    this.reportStore =
+      opts.reportStore ??
+      new BoundedReportStore(opts.reportStoreMaxBytes ? { maxTotalBytes: opts.reportStoreMaxBytes } : undefined);
+    this.semaphore = opts.semaphore ?? new BoundedSemaphore(opts.maxConcurrent, opts.maxQueue);
 
     if (opts.hostCapabilities) {
       this.hostCapabilitiesPromise = Promise.resolve(opts.hostCapabilities);
@@ -513,61 +632,91 @@ export class ColdpinMcpServer {
     if (this.shutdownComplete) return;
     this.shutdownComplete = true;
     this.state = "SHUTTING_DOWN";
-    for (const ctrl of this.inFlightControllers.values()) {
-      ctrl.abort();
+    for (const entry of this.inFlightControllers.values()) {
+      entry.controller.abort();
     }
     this.inFlightControllers.clear();
-    cleanupActiveGitTempDirs();
+    if (!this.skipGlobalGitCleanup) {
+      cleanupActiveGitTempDirs();
+    }
     try {
       await this.transport.flush();
     } catch {
       // Ignore flush error during shutdown
     }
-    try {
-      this.cache.close();
-    } catch {
-      // Ignore already-closed cache
+    if (this.ownsCache) {
+      try {
+        this.cache.close();
+      } catch {
+        // Ignore already-closed cache
+      }
     }
   }
 
   private recomputeEffectiveRoots(): void {
     const opRoots = canonicalizeAuthorizedRoots(this.operatorConfig.allowedRoots);
-    if (opRoots.length > 0) {
-      this.effectiveRoots =
-        this.clientRoots.length > 0 ? intersectAuthorizedRoots(this.clientRoots, opRoots) : opRoots;
-    } else if (this.clientRoots.length > 0) {
-      this.effectiveRoots = canonicalizeAuthorizedRoots(this.clientRoots);
-    } else {
-      this.effectiveRoots = [];
+    if (!this.clientSupportsRoots) {
+      this.effectiveRoots = opRoots;
+      return;
     }
+    if (this.clientRootsState === "unqueried" || this.clientRootsState === "failed") {
+      this.effectiveRoots = [];
+      return;
+    }
+    this.effectiveRoots =
+      opRoots.length > 0
+        ? intersectAuthorizedRoots(this.clientRoots, opRoots, true)
+        : canonicalizeAuthorizedRoots(this.clientRoots);
   }
 
-  private async syncClientRoots(): Promise<void> {
-    if (!this.clientSupportsRoots || this.state === "SHUTTING_DOWN") return;
-    try {
-      const res = (await this.transport.sendClientRequest("roots/list", {}, 3000)) as {
-        roots?: Array<{ uri?: string }>;
-      } | null;
-      const parsedPaths: string[] = [];
-      for (const r of res?.roots ?? []) {
-        if (typeof r?.uri === "string") {
-          const fsPath = parseFileUriToPath(r.uri);
-          if (fsPath) parsedPaths.push(fsPath);
-        }
-      }
-      this.clientRoots = parsedPaths;
-      this.recomputeEffectiveRoots();
-    } catch (err) {
-      if (this.operatorConfig.verbose) {
-        this.transport.writeStderrLog({
-          stage: "roots_sync_fallback",
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
+  private syncClientRoots(): Promise<void> {
+    if (!this.clientSupportsRoots || this.state === "SHUTTING_DOWN") return Promise.resolve();
+    if (this.rootsSyncInFlight) {
+      this.rootsSyncDirty = true;
+      return this.rootsSyncInFlight;
     }
+    const run = async (): Promise<void> => {
+      try {
+        do {
+          this.rootsSyncDirty = false;
+          try {
+            const res = (await this.transport.sendClientRequest("roots/list", {}, 3000)) as {
+              roots?: Array<{ uri?: string }>;
+            } | null;
+            const parsedPaths: string[] = [];
+            for (const r of res?.roots ?? []) {
+              if (typeof r?.uri === "string") {
+                const fsPath = parseFileUriToPath(r.uri);
+                if (fsPath) parsedPaths.push(fsPath);
+              }
+            }
+            this.clientRoots = parsedPaths;
+            this.clientRootsState = "synced";
+            this.recomputeEffectiveRoots();
+          } catch (err) {
+            this.clientRoots = [];
+            this.clientRootsState = "failed";
+            this.recomputeEffectiveRoots();
+            if (this.operatorConfig.verbose) {
+              this.transport.writeStderrLog({
+                stage: "roots_sync_failed",
+                error: err instanceof Error ? err.message : String(err),
+              });
+            }
+          }
+        } while (this.rootsSyncDirty && this.state !== "SHUTTING_DOWN");
+      } finally {
+        this.rootsSyncInFlight = null;
+      }
+    };
+    this.rootsSyncInFlight = run();
+    return this.rootsSyncInFlight;
   }
 
   private async buildWorkflowContext(requestId: string, signal?: AbortSignal): Promise<WorkflowContext> {
+    if (this.rootsSyncInFlight) {
+      await this.rootsSyncInFlight;
+    }
     const hostCaps = await (this.hostCapabilitiesPromise ?? probeHostCapabilitiesAsync());
     const primaryRoot = this.effectiveRoots[0];
     const { policy, policy_sha256 } = loadMcpPolicy({
@@ -576,9 +725,15 @@ export class ColdpinMcpServer {
       trustWorkspacePolicy: this.operatorConfig.trustWorkspacePolicy,
       forceOffline: this.operatorConfig.forceOffline,
     });
-    const npmrc = loadNpmrc(primaryRoot ?? process.cwd(), {
-      includeWorkspaceRegistries: this.operatorConfig.trustWorkspacePolicy,
-    });
+    const npmrc = primaryRoot
+      ? loadNpmrc(primaryRoot, {
+          includeWorkspaceRegistries: this.operatorConfig.trustWorkspacePolicy,
+          mcpConfinedRoots: this.effectiveRoots,
+        })
+      : loadNpmrc("", {
+          includeWorkspaceRegistries: false,
+          mcpConfinedRoots: [],
+        });
     return {
       cwd: primaryRoot,
       workspaceRoots: this.effectiveRoots,
@@ -727,7 +882,7 @@ export class ColdpinMcpServer {
   private async handleNotification(method: string, params: Record<string, unknown>, supportsBidirectionalRoots = true): Promise<void> {
     if (method === "notifications/initialized") {
       if (this.state === "INITIALIZING") {
-        if (supportsBidirectionalRoots) {
+        if (supportsBidirectionalRoots && this.clientSupportsRoots) {
           this.state = "ROOTS_SYNCING";
           await this.syncClientRoots();
           if (this.state === "ROOTS_SYNCING") this.state = "ACTIVE";
@@ -738,7 +893,16 @@ export class ColdpinMcpServer {
       return;
     }
     if (method === "notifications/roots/list_changed") {
-      if (this.state === "ACTIVE" && supportsBidirectionalRoots) {
+      this.rootsEpoch += 1;
+      const newEpoch = this.rootsEpoch;
+      this.reportStore.clear();
+      for (const entry of this.inFlightControllers.values()) {
+        if (entry.epoch !== null && entry.epoch < newEpoch) {
+          entry.controller.abort();
+        }
+      }
+      if (supportsBidirectionalRoots && this.clientSupportsRoots && this.state !== "SHUTTING_DOWN") {
+        this.effectiveRoots = [];
         await this.syncClientRoots();
       }
       return;
@@ -746,8 +910,8 @@ export class ColdpinMcpServer {
     if (method === "notifications/cancelled") {
       const targetId = params["requestId"];
       if (targetId !== undefined && targetId !== null) {
-        const ctrl = this.inFlightControllers.get(String(targetId));
-        if (ctrl) ctrl.abort();
+        const entry = this.inFlightControllers.get(String(targetId));
+        if (entry) entry.controller.abort();
       }
     }
   }
@@ -762,6 +926,8 @@ export class ColdpinMcpServer {
         ? (params["capabilities"] as Record<string, unknown>)
         : {};
     this.clientSupportsRoots = Boolean(clientCaps["roots"]);
+    this.clientRootsState = "unqueried";
+    this.recomputeEffectiveRoots();
     const clientExtensions =
       clientCaps["extensions"] && typeof clientCaps["extensions"] === "object"
         ? (clientCaps["extensions"] as Record<string, unknown>)
@@ -797,6 +963,7 @@ export class ColdpinMcpServer {
         name: "coldpin",
         version: ENGINE_VERSION,
       },
+      instructions: MCP_SERVER_INSTRUCTIONS,
     });
   }
 
@@ -821,7 +988,47 @@ export class ColdpinMcpServer {
       return;
     }
 
+    if (uri === SESSION_REPORT_INDEX_URI) {
+      const allMeta = this.reportStore.listMetadata();
+      const entries = buildSessionReportEntries(allMeta);
+      let truncated = false;
+      let slice = entries.slice(0, REPORT_STORE_MAX_ENTRIES);
+      let payload: Record<string, unknown> = {
+        schema_version: "1",
+        count: slice.length,
+        max_entries: REPORT_STORE_MAX_ENTRIES,
+        ttl_seconds: Math.floor(REPORT_STORE_TTL_MS / 1000),
+        truncated,
+        reports: slice,
+      };
+      while (slice.length > 0 && Buffer.byteLength(JSON.stringify(payload), "utf8") > SESSION_INDEX_MAX_BYTES) {
+        slice = slice.slice(0, slice.length - 1);
+        truncated = true;
+        payload = {
+          schema_version: "1",
+          count: slice.length,
+          max_entries: REPORT_STORE_MAX_ENTRIES,
+          ttl_seconds: Math.floor(REPORT_STORE_TTL_MS / 1000),
+          truncated,
+          reports: slice,
+        };
+      }
+      await sink.sendResult(id, {
+        contents: [
+          {
+            uri,
+            mimeType: "application/json",
+            text: JSON.stringify(payload),
+          },
+        ],
+      });
+      return;
+    }
+
     if (uri === "coldpin://policy/active") {
+      if (this.rootsSyncInFlight) {
+        await this.rootsSyncInFlight;
+      }
       const ctx = await this.buildWorkflowContext(`res_${randomUUID().slice(0, 12)}`);
       const sanitized = {
         schema_version: "1",
@@ -877,7 +1084,7 @@ export class ColdpinMcpServer {
         await sink.sendError(
           id,
           JSONRPC_ERRORS.INVALID_PARAMS,
-          `Session report '${reportId}' not found or expired.`,
+          `Session report '${reportId}' not found or expired. Read '${SESSION_REPORT_INDEX_URI}' or call get_artifact_report(section="index") to list active reports.`,
         );
         return;
       }
@@ -972,32 +1179,36 @@ export class ColdpinMcpServer {
     const startMs = Date.now();
     const rpcKey = String(id);
     const controller = new AbortController();
-    this.inFlightControllers.set(rpcKey, controller);
+    const inFlightEntry: { controller: AbortController; epoch: number | null } = { controller, epoch: null };
+    this.inFlightControllers.set(rpcKey, inFlightEntry);
 
+    const bypassSemaphore = toolName === "get_artifact_report";
     let release: (() => void) | null = null;
-    try {
-      release = await this.semaphore.acquire(controller.signal);
-    } catch (err) {
-      this.inFlightControllers.delete(rpcKey);
-      const errMsg = err instanceof Error ? err.message : String(err);
-      if (errMsg === "SERVER_BUSY") {
-        await sink.sendError(
-          id,
-          JSONRPC_ERRORS.SERVER_BUSY,
-          "Coldpin MCP server concurrency queue saturated; retry shortly.",
-        );
-      } else {
-        await sink.sendResult(id, {
-          content: [{ type: "text", text: "Request cancelled before execution." }],
-          isError: true,
-        });
+    if (!bypassSemaphore) {
+      try {
+        release = await this.semaphore.acquire(controller.signal);
+      } catch (err) {
+        this.inFlightControllers.delete(rpcKey);
+        const errMsg = err instanceof Error ? err.message : String(err);
+        if (errMsg === "SERVER_BUSY") {
+          await sink.sendError(
+            id,
+            JSONRPC_ERRORS.SERVER_BUSY,
+            "Coldpin MCP server concurrency queue saturated; retry shortly.",
+          );
+        } else {
+          await sink.sendResult(id, {
+            content: [{ type: "text", text: "Request cancelled before execution." }],
+            isError: true,
+          });
+        }
+        return;
       }
-      return;
     }
 
     const requestId = `mcp_${randomUUID().slice(0, 12)}`;
     try {
-      const result = await this.executeTool(toolName, args, requestId, controller.signal);
+      const result = await this.executeTool(toolName, args, requestId, controller.signal, inFlightEntry);
       if (this.operatorConfig.verbose) {
         this.transport.writeStderrLog({
           request_id: requestId,
@@ -1063,7 +1274,7 @@ export class ColdpinMcpServer {
       const pkgSpec = readOptionalString(args, "package_spec", 256, 1);
       const tarballPath = readOptionalString(args, "tarball_path", 1024, 1);
       if (Boolean(pkgSpec) === Boolean(tarballPath)) {
-        throw new ParamValidationError("Specify exactly one of 'package_spec' or 'tarball_path' (XOR).");
+        throw new ParamValidationError("Specify exactly one of 'package_spec' or 'tarball_path'.");
       }
       readOptionalString(args, "git_dir", 1024, 1);
       readOptionalString(args, "subdir", 256);
@@ -1090,8 +1301,19 @@ export class ColdpinMcpServer {
     }
 
     if (toolName === "verify_confusion") {
-      assertAllowedKeys(args, ["manifest_path", "check_public"], toolName);
+      assertAllowedKeys(args, ["manifest_path", "private_scopes", "check_public"], toolName);
       readOptionalString(args, "manifest_path", 1024, 1);
+      if (args["private_scopes"] !== undefined) {
+        const rawScopes = args["private_scopes"];
+        if (!Array.isArray(rawScopes) || rawScopes.length > 20) {
+          throw new ParamValidationError("Parameter 'private_scopes' must be an array of at most 20 @scope strings.");
+        }
+        for (const s of rawScopes) {
+          if (typeof s !== "string" || !PRIVATE_SCOPE_RE.test(s)) {
+            throw new ParamValidationError("Each entry in 'private_scopes' must match ^@[a-z0-9._-]{1,127}$.");
+          }
+        }
+      }
       readOptionalBool(args, "check_public");
       return;
     }
@@ -1114,19 +1336,32 @@ export class ColdpinMcpServer {
 
     if (toolName === "get_artifact_report") {
       assertAllowedKeys(args, ["report_id", "section", "offset", "limit"], toolName);
-      readRequiredString(args, "report_id", 4, 64);
-      readOptionalEnum(
-        args,
-        "section",
-        ["observations", "iocs", "unknowns", "commits", "card", "sarif", "sbom"] as const,
-        "observations",
-      );
       if (args["section"] === undefined) {
         throw new ParamValidationError("Missing required parameter 'section'.");
+      }
+      const section = readOptionalEnum(
+        args,
+        "section",
+        ["index", "observations", "iocs", "unknowns", "commits", "card", "sarif", "sbom"] as const,
+        "observations",
+      );
+      if (section === "index") {
+        if (args["report_id"] !== undefined) {
+          throw new ParamValidationError("Parameter 'report_id' must be omitted when section is 'index'.");
+        }
+      } else {
+        readRequiredString(args, "report_id", 4, 64);
       }
       readOptionalInt(args, "offset", 0, 10_000_000);
       readOptionalInt(args, "limit", 1, 50);
     }
+  }
+
+  private safeStorePut(startEpoch: number, payload: StoredReportMetadataEntry["payload"]): StorePutResult {
+    if (startEpoch !== this.rootsEpoch) {
+      return { stored: false, reason: "ROOTS_CHANGED" };
+    }
+    return this.reportStore.put(payload);
   }
 
   private async executeTool(
@@ -1134,12 +1369,21 @@ export class ColdpinMcpServer {
     args: Record<string, unknown>,
     requestId: string,
     signal: AbortSignal,
+    inFlightEntry?: { controller: AbortController; epoch: number | null },
   ): Promise<McpToolCallResult> {
     if (toolName === "get_artifact_report") {
       return this.executeGetArtifactReport(args);
     }
 
+    if (this.rootsSyncInFlight) {
+      await this.rootsSyncInFlight;
+    }
+    if (signal.aborted) return buildCancelledResult();
+    const startEpoch = this.rootsEpoch;
+    if (inFlightEntry) inFlightEntry.epoch = startEpoch;
+
     const ctx = await this.buildWorkflowContext(requestId, signal);
+    if (signal.aborted) return buildCancelledResult();
 
     if (toolName === "discover_packages") {
       const detail = readOptionalEnum(args, "detail", ["summary", "full"] as const, "summary");
@@ -1150,15 +1394,21 @@ export class ColdpinMcpServer {
         category: args["category"] as string | undefined,
         limit: (args["limit"] as number | undefined) ?? 10,
       });
-      const reportId = this.reportStore.put({ kind: "discover", report: res.report });
+      if (signal.aborted) return buildCancelledResult();
+      const putRes = this.safeStorePut(startEpoch, { kind: "discover", report: res.report });
+      if (!putRes.stored) {
+        const { obj, text } = buildDiscoverSummary(res.report, null, { report_store_status: putRes.reason });
+        return { content: [{ type: "text", text }], structuredContent: obj, isError: false };
+      }
+      const reportId = putRes.reportId;
       if (detail === "summary") {
         const { obj, text } = buildDiscoverSummary(res.report, reportId);
         return { content: [{ type: "text", text }], structuredContent: obj, isError: false };
       }
-      const fullObj = { ...res.report, report_id: reportId };
+      const fullObj = { ...res.report, schema_version: "1", report_id: reportId };
       const fullText = JSON.stringify(fullObj);
       if (Buffer.byteLength(fullText, "utf8") > FULL_PAYLOAD_HARD_CAP_BYTES) {
-        return buildResourceConstraintResult(reportId, "unknowns", Buffer.byteLength(fullText, "utf8"));
+        return buildResourceConstraintResult(reportId, "observations", Buffer.byteLength(fullText, "utf8"));
       }
       return { content: [{ type: "text", text: fullText }], structuredContent: fullObj, isError: false };
     }
@@ -1173,6 +1423,7 @@ export class ColdpinMcpServer {
         subdir: args["subdir"] as string | undefined,
         offline: args["offline"] as boolean | undefined,
       });
+      if (signal.aborted) return buildCancelledResult();
       if (!res.ok) {
         if (!res.isOperationalError) {
           const blockedPayload = {
@@ -1190,39 +1441,39 @@ export class ColdpinMcpServer {
         return { content: [{ type: "text", text: res.error }], isError: true };
       }
 
-      const reportId = this.reportStore.put({
+      const decisionExtra = {
+        verdict: res.report.verdict,
+        recommended_action: res.report.recommended_action,
+      };
+      const putRes = this.safeStorePut(startEpoch, {
         kind: "inspect",
         report: res.report,
         dependencies: res.dependencies,
       });
+      const reportId = putRes.stored ? putRes.reportId : null;
+      const storeExtra = putRes.stored ? {} : { report_store_status: putRes.reason };
 
-      if (format === "card" || detail === "card") {
-        const card = formatInspectionMarkdownCard(res.report);
-        const bytes = Buffer.byteLength(card, "utf8");
-        if (bytes > FULL_PAYLOAD_HARD_CAP_BYTES) {
-          return buildResourceConstraintResult(reportId, "card", bytes);
-        }
-        return {
-          content: [{ type: "text", text: card }],
-          structuredContent: {
-            report_id: reportId,
-            verdict: res.report.verdict,
-            recommended_action: res.report.recommended_action,
-            format: "card",
-          },
-          isError: false,
-        };
-      }
-
+      // Explicit format="sarif"|"sbom" takes precedence over detail="card"
       if (format === "sarif") {
         const sarifText = JSON.stringify(formatSarif210(res.report));
         const bytes = Buffer.byteLength(sarifText, "utf8");
         if (bytes > FULL_PAYLOAD_HARD_CAP_BYTES) {
-          return buildResourceConstraintResult(reportId, "sarif", bytes);
+          if (!putRes.stored) {
+            const { obj, text } = buildInspectSummary(res.report, null, storeExtra);
+            return { content: [{ type: "text", text }], structuredContent: obj, isError: false };
+          }
+          return buildResourceConstraintResult(putRes.reportId, "sarif", bytes, decisionExtra);
         }
         return {
           content: [{ type: "text", text: sarifText }],
-          structuredContent: { report_id: reportId, format: "sarif", bytes },
+          structuredContent: {
+            schema_version: "1",
+            report_id: reportId,
+            ...decisionExtra,
+            ...storeExtra,
+            format: "sarif",
+            bytes,
+          },
           isError: false,
         };
       }
@@ -1231,26 +1482,64 @@ export class ColdpinMcpServer {
         const sbomText = JSON.stringify(formatCycloneDxSbom(res.report, res.dependencies));
         const bytes = Buffer.byteLength(sbomText, "utf8");
         if (bytes > FULL_PAYLOAD_HARD_CAP_BYTES) {
-          return buildResourceConstraintResult(reportId, "sbom", bytes);
+          if (!putRes.stored) {
+            const { obj, text } = buildInspectSummary(res.report, null, storeExtra);
+            return { content: [{ type: "text", text }], structuredContent: obj, isError: false };
+          }
+          return buildResourceConstraintResult(putRes.reportId, "sbom", bytes, decisionExtra);
         }
         return {
           content: [{ type: "text", text: sbomText }],
-          structuredContent: { report_id: reportId, format: "sbom", bytes },
+          structuredContent: {
+            schema_version: "1",
+            report_id: reportId,
+            ...decisionExtra,
+            ...storeExtra,
+            format: "sbom",
+            bytes,
+          },
+          isError: false,
+        };
+      }
+
+      if (format === "card" || detail === "card") {
+        const card = formatInspectionMarkdownCard(res.report);
+        const bytes = Buffer.byteLength(card, "utf8");
+        if (bytes > FULL_PAYLOAD_HARD_CAP_BYTES) {
+          if (!putRes.stored) {
+            const { obj, text } = buildInspectSummary(res.report, null, storeExtra);
+            return { content: [{ type: "text", text }], structuredContent: obj, isError: false };
+          }
+          return buildResourceConstraintResult(putRes.reportId, "card", bytes, decisionExtra);
+        }
+        return {
+          content: [{ type: "text", text: card }],
+          structuredContent: {
+            schema_version: "1",
+            report_id: reportId,
+            ...decisionExtra,
+            ...storeExtra,
+            format: "card",
+          },
           isError: false,
         };
       }
 
       if (detail === "full") {
-        const fullObj = { ...res.report, report_id: reportId };
+        if (!putRes.stored) {
+          const { obj, text } = buildInspectSummary(res.report, null, storeExtra);
+          return { content: [{ type: "text", text }], structuredContent: obj, isError: false };
+        }
+        const fullObj = { ...res.report, schema_version: "1", report_id: putRes.reportId };
         const fullText = JSON.stringify(fullObj);
         const bytes = Buffer.byteLength(fullText, "utf8");
         if (bytes > FULL_PAYLOAD_HARD_CAP_BYTES) {
-          return buildResourceConstraintResult(reportId, "observations", bytes);
+          return buildResourceConstraintResult(putRes.reportId, "observations", bytes, decisionExtra);
         }
         return { content: [{ type: "text", text: fullText }], structuredContent: fullObj, isError: false };
       }
 
-      const { obj, text } = buildInspectSummary(res.report, reportId);
+      const { obj, text } = buildInspectSummary(res.report, reportId, storeExtra);
       return { content: [{ type: "text", text }], structuredContent: obj, isError: false };
     }
 
@@ -1263,6 +1552,7 @@ export class ColdpinMcpServer {
         subdir: args["subdir"] as string | undefined,
         window: args["window"] as number | undefined,
       });
+      if (signal.aborted) return buildCancelledResult();
       if (!res.ok) {
         if (!res.isOperationalError) {
           const blockedPayload = {
@@ -1279,13 +1569,20 @@ export class ColdpinMcpServer {
         return { content: [{ type: "text", text: res.error }], isError: true };
       }
 
-      const reportId = this.reportStore.put({ kind: "anchor", decision: res.decision });
+      const putRes = this.safeStorePut(startEpoch, { kind: "anchor", decision: res.decision });
+      if (!putRes.stored) {
+        const { obj, text } = buildAnchorSummary(res.decision, null, { report_store_status: putRes.reason });
+        return { content: [{ type: "text", text }], structuredContent: obj, isError: false };
+      }
+      const reportId = putRes.reportId;
       if (detail === "full") {
-        const fullObj = { ...res.decision, report_id: reportId };
+        const fullObj = { ...res.decision, schema_version: "1", report_id: reportId };
         const fullText = JSON.stringify(fullObj);
         const bytes = Buffer.byteLength(fullText, "utf8");
         if (bytes > FULL_PAYLOAD_HARD_CAP_BYTES) {
-          return buildResourceConstraintResult(reportId, "commits", bytes);
+          return buildResourceConstraintResult(reportId, "commits", bytes, {
+            recommended_action: res.decision.recommended_action,
+          });
         }
         return { content: [{ type: "text", text: fullText }], structuredContent: fullObj, isError: false };
       }
@@ -1297,13 +1594,15 @@ export class ColdpinMcpServer {
     if (toolName === "verify_confusion") {
       const res = await runVerifyConfusion(ctx, {
         manifestPath: args["manifest_path"] as string | undefined,
+        privateScopes: args["private_scopes"] as string[] | undefined,
         checkPublic: args["check_public"] as boolean | undefined,
         allowPublicProbe: this.operatorConfig.allowPublicConfusionProbe,
       });
+      if (signal.aborted) return buildCancelledResult();
       if (!res.ok) {
         return { content: [{ type: "text", text: res.error }], isError: true };
       }
-      const payload = res.report as unknown as Record<string, unknown>;
+      const payload = { schema_version: "1", ...(res.report as unknown as Record<string, unknown>) };
       return {
         content: [{ type: "text", text: JSON.stringify(payload) }],
         structuredContent: payload,
@@ -1315,11 +1614,12 @@ export class ColdpinMcpServer {
       const res = await runAuditVerify(ctx, {
         auditLogPath: args["audit_log_path"] as string,
       });
+      if (signal.aborted) return buildCancelledResult();
       if (!res.ok) {
         return { content: [{ type: "text", text: res.error }], isError: true };
       }
       // Valid OR tampered audit chains are deterministic security verdicts (isError: false)
-      const payload = res.result as unknown as Record<string, unknown>;
+      const payload = { schema_version: "1", ...(res.result as unknown as Record<string, unknown>) };
       return {
         content: [{ type: "text", text: JSON.stringify(payload) }],
         structuredContent: payload,
@@ -1335,16 +1635,24 @@ export class ColdpinMcpServer {
         maxDeps: args["max_deps"] as number | undefined,
         offline: args["offline"] as boolean | undefined,
       });
+      if (signal.aborted) return buildCancelledResult();
       if (!res.ok) {
         return { content: [{ type: "text", text: res.error }], isError: true };
       }
-      const reportId = this.reportStore.put({ kind: "batch", report: res.report });
+      const putRes = this.safeStorePut(startEpoch, { kind: "batch", report: res.report });
+      if (!putRes.stored) {
+        const { obj, text } = buildBatchSummary(res.report, null, { report_store_status: putRes.reason });
+        return { content: [{ type: "text", text }], structuredContent: obj, isError: false };
+      }
+      const reportId = putRes.reportId;
       if (detail === "full") {
-        const fullObj = { ...res.report, report_id: reportId };
+        const fullObj = { ...res.report, schema_version: "1", report_id: reportId };
         const fullText = JSON.stringify(fullObj);
         const bytes = Buffer.byteLength(fullText, "utf8");
         if (bytes > FULL_PAYLOAD_HARD_CAP_BYTES) {
-          return buildResourceConstraintResult(reportId, "observations", bytes);
+          return buildResourceConstraintResult(reportId, "observations", bytes, {
+            summary_counts: res.report.summary_counts,
+          });
         }
         return { content: [{ type: "text", text: fullText }], structuredContent: fullObj, isError: false };
       }
@@ -1356,15 +1664,51 @@ export class ColdpinMcpServer {
   }
 
   private executeGetArtifactReport(args: Record<string, unknown>): McpToolCallResult {
-    const reportId = args["report_id"] as string;
-    const section = args["section"] as "observations" | "iocs" | "unknowns" | "commits" | "card" | "sarif" | "sbom";
+    const section = args["section"] as
+      | "index"
+      | "observations"
+      | "iocs"
+      | "unknowns"
+      | "commits"
+      | "card"
+      | "sarif"
+      | "sbom";
     const offset = (args["offset"] as number | undefined) ?? 0;
     const limit = (args["limit"] as number | undefined) ?? 20;
 
+    if (section === "index") {
+      const entries = buildSessionReportEntries(this.reportStore.listMetadata());
+      const slice = entries.slice(offset, offset + limit);
+      const nextOffset = offset + slice.length < entries.length ? offset + slice.length : null;
+      const payload = {
+        schema_version: "1",
+        report_id: null,
+        section: "index",
+        offset,
+        limit,
+        total: entries.length,
+        next_offset: nextOffset,
+        max_entries: REPORT_STORE_MAX_ENTRIES,
+        ttl_seconds: Math.floor(REPORT_STORE_TTL_MS / 1000),
+        items: slice,
+      };
+      return {
+        content: [{ type: "text", text: JSON.stringify(payload) }],
+        structuredContent: payload,
+        isError: false,
+      };
+    }
+
+    const reportId = args["report_id"] as string;
     const stored = this.reportStore.get(reportId);
     if (!stored) {
       return {
-        content: [{ type: "text", text: `Report '${reportId}' not found or expired in session store.` }],
+        content: [
+          {
+            type: "text",
+            text: `Report '${reportId}' not found or expired in session store. Read '${SESSION_REPORT_INDEX_URI}' or call get_artifact_report(section="index") to list active reports.`,
+          },
+        ],
         isError: true,
       };
     }
@@ -1383,7 +1727,7 @@ export class ColdpinMcpServer {
             ? JSON.stringify(formatSarif210(stored.report))
             : JSON.stringify(formatCycloneDxSbom(stored.report, stored.dependencies));
       const sliced = sliceUtf8Safe(fullText, offset, REPORT_TEXT_CHUNK_MAX_BYTES);
-      const payload = { report_id: reportId, section, ...sliced };
+      const payload = { schema_version: "1", report_id: reportId, section, ...sliced };
       return {
         content: [{ type: "text", text: JSON.stringify(payload) }],
         structuredContent: payload,
@@ -1411,6 +1755,7 @@ export class ColdpinMcpServer {
     const slice = items.slice(offset, offset + limit);
     const nextOffset = offset + slice.length < items.length ? offset + slice.length : null;
     const payload = {
+      schema_version: "1",
       report_id: reportId,
       section,
       offset,

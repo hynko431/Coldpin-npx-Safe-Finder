@@ -47,7 +47,14 @@ import {
 } from "../src/mcp/evidence-card-app.ts";
 import { HttpBearerAuthenticator, type JwksKeyEntry } from "../src/mcp/http-auth.ts";
 import { ColdpinMcpServer, loadOperatorConfigFromEnv } from "../src/mcp/server.ts";
-import { computeMcpSchemaPin, MCP_RESOURCES, MCP_TOOLS } from "../src/mcp/tool-catalog.ts";
+import {
+  computeMcpSchemaPin,
+  MCP_INSTRUCTIONS_MAX_CHARS,
+  MCP_RESOURCES,
+  MCP_TOOLS,
+  MCP_TOOLS_MAX_ESTIMATED_TOKENS,
+  SESSION_REPORT_INDEX_URI,
+} from "../src/mcp/tool-catalog.ts";
 import { computeSha512Integrity, unpackTarballInMemory } from "../src/quarantine/safe-unpack.ts";
 import { ENGINE_VERSION } from "../src/types.ts";
 import { assembleInspectionReport } from "../src/verdict/engine-and-formatters.ts";
@@ -627,8 +634,8 @@ async function runMutationChecks(): Promise<Array<{ id: string; passed: boolean;
     }
     results.push({
       id: "mut-27-compiled-lib-parity-and-mcp-schema-pin",
-      passed: libParityOk && pinDisk.catalog_sha256 === pinLive.catalog_sha256 && pinLive.estimated_tokens <= 1800,
-      detail: `libParity=${libParityOk}, pinMatch=${pinDisk.catalog_sha256 === pinLive.catalog_sha256}, tokens=${pinLive.estimated_tokens}`,
+      passed: libParityOk && pinDisk.catalog_sha256 === pinLive.catalog_sha256 && pinLive.estimated_tokens <= MCP_TOOLS_MAX_ESTIMATED_TOKENS,
+      detail: `libParity=${libParityOk}, pinMatch=${pinDisk.catalog_sha256 === pinLive.catalog_sha256}, tokens=${pinLive.estimated_tokens}<=${MCP_TOOLS_MAX_ESTIMATED_TOKENS}`,
     });
 
     // Mutation 28 (v1.4.0): audit_manifest_batch enforces 50-dep cap, private-scope blocking, squat detection, & offline fail-closed
@@ -975,11 +982,11 @@ async function runMutationChecks(): Promise<Array<{ id: string; passed: boolean;
       noUnsafeDom &&
       noExtTags &&
       linkedUiCount === 4 &&
-      pinE2.estimated_tokens <= 1800;
+      pinE2.estimated_tokens <= MCP_TOOLS_MAX_ESTIMATED_TOKENS;
     results.push({
       id: "mut-37-mcp-app-zero-innerhtml-default-deny-csp-and-token-budget",
       passed: mut37Ok,
-      detail: `linked=${linkedUiCount}/4, cspDefaultDeny=${appHtml.includes("default-src 'none'")}, noUnsafeDom=${noUnsafeDom}, tokens=${pinE2.estimated_tokens}<=1800`,
+      detail: `linked=${linkedUiCount}/4, cspDefaultDeny=${appHtml.includes("default-src 'none'")}, noUnsafeDom=${noUnsafeDom}, tokens=${pinE2.estimated_tokens}<=${MCP_TOOLS_MAX_ESTIMATED_TOKENS}`,
     });
 
     // Mutation 38 (Phase E3): Disabled-by-default sidecar template is strictly read-only and root mcp_config.json stays stdio-only
@@ -1000,6 +1007,25 @@ async function runMutationChecks(): Promise<Array<{ id: string; passed: boolean;
       id: "mut-38-sidecar-template-read-only-and-default-stdio-only",
       passed: noActiveSidecars && sidecarDoc.builtin === "schedule" && grantsRoOnly && rootStdioOnly,
       detail: `noActiveSidecars=${noActiveSidecars}, grantsRo=${grantsRoOnly}(${grants.length}), rootStdioOnly=${rootStdioOnly}`,
+    });
+
+    // Mutation 39 (v1.7.0): initialize.instructions pinned, ASCII-only, report index exposed, and missing roots fail closed
+    const idxResExists = MCP_RESOURCES.some((r) => r.uri === SESSION_REPORT_INDEX_URI);
+    const hasIndexSection = Boolean(
+      (MCP_TOOLS.find((t) => t.name === "get_artifact_report")?.inputSchema["properties"] as Record<string, { enum?: string[] }> | undefined)?.["section"]?.enum?.includes("index"),
+    );
+    const pin39 = computeMcpSchemaPin();
+    const mut39Ok =
+      pin39.instructions_chars > 0 &&
+      pin39.instructions_chars <= MCP_INSTRUCTIONS_MAX_CHARS &&
+      /^[a-f0-9]{64}$/.test(pin39.instructions_sha256) &&
+      pin39.estimated_tokens <= MCP_TOOLS_MAX_ESTIMATED_TOKENS &&
+      idxResExists &&
+      hasIndexSection;
+    results.push({
+      id: "mut-39-mcp-instructions-and-report-index-contract",
+      passed: mut39Ok,
+      detail: `instChars=${pin39.instructions_chars}<=${MCP_INSTRUCTIONS_MAX_CHARS}, tokens=${pin39.estimated_tokens}<=${MCP_TOOLS_MAX_ESTIMATED_TOKENS}, idxRes=${idxResExists}, idxSec=${hasIndexSection}`,
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });

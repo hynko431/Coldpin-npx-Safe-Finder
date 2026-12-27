@@ -7,7 +7,7 @@ description: >-
   rotation, and prepare REA Tier-2 escalation without self-bootstrapping.
 license: Apache-2.0
 metadata:
-  version: "1.6.2"
+  version: "1.7.0"
   author: "hynko431"
   tags:
     - incident-response
@@ -24,7 +24,7 @@ Guides rapid, strictly read-only containment, root-cause bisect, clean-anchor re
 ## Execution Workflow
 
 1. **Immediate Containment Gate:** Confirm zero execution of the affected package or lockfile. Keep every extracted URL, domain, IP, and webhook strictly defanged (`hxxp://`, `[.]`).
-2. **Cold Artifact & Parity Evidence (`coldpin-inspector`):** If not already captured, run `inspect_package_artifact` (`detail: "summary"`, paging `observations`/`iocs`/`unknowns` via `get_artifact_report`) to preserve the deterministic verdict, SHA-512 digest, and `rea_escalation_plan`.
+2. **Cold Artifact & Parity Evidence (`coldpin-inspector`):** If not already captured, run `inspect_package_artifact` (`detail: "summary"`, paging `observations`/`iocs`/`unknowns` via `get_artifact_report`; recover `report_id`s via `coldpin://session/report-index` or `section: "index"`) to preserve the deterministic verdict, SHA-512 digest, and `rea_escalation_plan`.
 3. **Patient-Zero Bisect & Safe Anchor (`coldpin-forensics`):** Run `resolve_safe_anchor` against the package's local Git directory or HTTPS `repo_url` (`--first-parent`, `window <= 200`) to pinpoint the compromise commit and emit `ROLLBACK_TO_SAFE_ANCHOR`, `FORENSIC_COMMIT_ONLY`, `SWITCH_TO_ALTERNATIVE`, or `BLOCK_NO_SAFE_PATH`.
 4. **Audit Trail & Regulatory Clocks (`coldpin-compliance`):** Verify local `audit.jsonl` integrity via `audit_verify`, export SARIF/SBOM evidence via `get_artifact_report`, and surface applicable notification windows (India CERT-In `6 h`, EU NIS2/CRA `24 h` / `72 h`, GDPR Art. 33 `72 h`) for legal/IR counsel.
 5. **REA Tier-2 Escalation (Only When Pre-Installed):** If obfuscated JS, native `.node`, WASM, or drifted binaries require decompilation, invoke pre-registered `rea` / `rea-agents` only—never run `rea-agents` via `npx`.

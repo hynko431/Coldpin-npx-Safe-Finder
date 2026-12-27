@@ -1,14 +1,16 @@
 {
   "schema_version": "1",
-  "engine_version": "1.6.2",
+  "engine_version": "1.7.0",
   "tools_count": 7,
-  "resources_count": 2,
+  "resources_count": 3,
   "resource_templates_count": 1,
   "prompts_count": 2,
-  "tools_list_chars": 6572,
-  "estimated_tokens": 1643,
-  "tools_sha256": "69ca5ccebb22c3992980b495f2f342c06f51f1c34e9b9a3e3035fb0a38b42e40",
-  "resources_sha256": "eeafdcbf22fe077cbd82e803bebc48d6156f3737481413442ad7d1c5f5ac5db3",
+  "tools_list_chars": 7623,
+  "estimated_tokens": 1906,
+  "instructions_chars": 822,
+  "instructions_sha256": "8d5b89a45e89964af3e70bef7edd466309224d69fefac76f0e342091a2081107",
+  "tools_sha256": "a197fb33a842490f22bd51e4810ee37fec7737cc8aa77753e8f86dd1b8741a4c",
+  "resources_sha256": "5689c6a61041144bf433be3ff0136ef0614b49389315239932f02666539ba22f",
   "prompts_sha256": "7ed0250e16aa025ee47f828e5296a688a1fc3264ab6adf91b40a4483fea48aaf",
-  "catalog_sha256": "47c052d4f7e0f7f5a78fcb8d78c13987f6a700b753126f25dd1a4a4f8ab331db"
+  "catalog_sha256": "4f6bea03033655736104ff2c10691b66b72fe212e4ed74c2ec4e19de61a43f82"
 }

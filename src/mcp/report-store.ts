@@ -30,6 +30,19 @@ export type StoredReportPayload =
       report: ManifestBatchReport;
     };
 
+export interface StoredReportMetadataEntry {
+  id: string;
+  kind: StoredReportPayload["kind"];
+  payload: StoredReportPayload;
+  createdAt: number;
+  lastAccessedAt: number;
+  approxBytes: number;
+}
+
+export type StorePutResult =
+  | { stored: true; reportId: string }
+  | { stored: false; reason: "STORE_CAP_EXCEEDED" | "ROOTS_CHANGED" };
+
 interface StoreEntry {
   id: string;
   payload: StoredReportPayload;
@@ -115,9 +128,12 @@ export class BoundedReportStore {
     }
   }
 
-  put(payload: StoredReportPayload, nowMs = Date.now()): string {
+  put(payload: StoredReportPayload, nowMs = Date.now()): StorePutResult {
     this.pruneExpired(nowMs);
     const approxBytes = Buffer.byteLength(JSON.stringify(payload), "utf8");
+    if (approxBytes > this.maxTotalBytes) {
+      return { stored: false, reason: "STORE_CAP_EXCEEDED" };
+    }
     const id = `rpt_${randomUUID().slice(0, 12)}`;
 
     // Evict oldest entries until both count and byte budgets hold
@@ -132,18 +148,29 @@ export class BoundedReportStore {
       this.entries.delete(oldestKey);
     }
 
-    // If a single report alone exceeds maxTotalBytes, still store it temporarily if empty or cap
-    if (approxBytes <= this.maxTotalBytes) {
-      this.entries.set(id, {
-        id,
-        payload,
-        approxBytes,
-        createdAt: nowMs,
-        lastAccessedAt: nowMs,
-      });
-      this.totalBytes += approxBytes;
-    }
-    return id;
+    this.entries.set(id, {
+      id,
+      payload,
+      approxBytes,
+      createdAt: nowMs,
+      lastAccessedAt: nowMs,
+    });
+    this.totalBytes += approxBytes;
+    return { stored: true, reportId: id };
+  }
+
+  listMetadata(nowMs = Date.now()): StoredReportMetadataEntry[] {
+    this.pruneExpired(nowMs);
+    return Array.from(this.entries.values())
+      .sort((a, b) => (b.createdAt !== a.createdAt ? b.createdAt - a.createdAt : b.id.localeCompare(a.id)))
+      .map((e) => ({
+        id: e.id,
+        kind: e.payload.kind,
+        payload: e.payload,
+        createdAt: e.createdAt,
+        lastAccessedAt: e.lastAccessedAt,
+        approxBytes: e.approxBytes,
+      }));
   }
 
   get(id: string, nowMs = Date.now()): StoredReportPayload | null {

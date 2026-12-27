@@ -1,6 +1,6 @@
 # FAQ & Epistemic Limits
 
-> **Coldpin v1.6.2** · Section: Verification & Releases · Available on: Epistemic Rigor, All Harnesses
+> **Coldpin v1.7.0** · Section: Verification & Releases · Available on: Epistemic Rigor, All Harnesses
 > Canonical HTML: https://coldpin-docs.pages.dev/docs/faq/
 
 Security tooling should never overstate what static analysis can prove. These answers define Coldpin's exact epistemic boundaries and how it complements runtime isolation and private registries.
@@ -25,7 +25,7 @@ Running `npx github:org/repo#<clean_sha>` executes `prepare` and `postinstall` b
 
 ### Why does BENCHMARK.md mark Tier 3 Live Multi-Agent Evaluation as NOT RUN?
 
-Epistemic honesty. Tier 3 requires live LLM API calls in isolated sandbox containers across Antigravity, Claude Code, and Codex. Instead of fabricating uplift numbers, `BENCHMARK.md` reports real measured Tier 1–2 metrics (`49`-fixture corpus recall/FPR, latency, cache speedup, `38` mutation proofs, and positive/decoy trigger selection) and leaves Tier 3 honestly `N/A`.
+Epistemic honesty. Tier 3 requires live LLM API calls in isolated sandbox containers across Antigravity, Claude Code, and Codex. Instead of fabricating uplift numbers, `BENCHMARK.md` reports real measured Tier 1–2 metrics (`49`-fixture corpus recall/FPR, latency, cache speedup, `39` mutation proofs, and positive/decoy trigger selection) and leaves Tier 3 honestly `N/A`.
 
 ### Does v1.6.0 HTTP MCP or the Weekly Sidecar open ports or run daemons by default?
 
@@ -37,4 +37,4 @@ Yes: Socket.dev, Snyk, GuardDog, OSV-Scanner, and private registries (Verdaccio,
 
 ---
 
-*Coldpin v1.6.2 (Apache-2.0). Static triage does not replace runtime isolation or human judgment.*
+*Coldpin v1.7.0 (Apache-2.0). Static triage does not replace runtime isolation or human judgment.*

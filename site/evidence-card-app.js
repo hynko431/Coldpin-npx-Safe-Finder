@@ -167,10 +167,16 @@
     const pkgTitle = data.version && data.package_name && !String(basePkg).includes("@" + data.version)
       ? String(data.package_name) + "@" + String(data.version)
       : String(basePkg);
+    const hasUnknownOnlyConfusion =
+      data.passed === false &&
+      Array.isArray(data.findings) &&
+      data.findings.length === 0 &&
+      Array.isArray(data.unknowns) &&
+      data.unknowns.length > 0;
     const verdict = data.verdict
-      || (data.passed === true ? "PASS" : data.passed === false ? "CONFUSION_RISK_FOUND" : null)
+      || (data.passed === true ? "PASS" : hasUnknownOnlyConfusion ? "UNVERIFIABLE_UNKNOWN" : data.passed === false ? "CONFUSION_RISK_FOUND" : null)
       || data.recommended_action
-      || (data.summary_counts && data.summary_counts.malicious_or_blocked > 0 ? "MALICIOUS_OR_BLOCKED" : data.summary_counts && data.summary_counts.flagged_suspicious > 0 ? "FLAGGED_SUSPICIOUS" : data.summary_counts ? "VERIFIED_CLEAN_WITHIN_SCOPE" : "INSPECTED");
+      || (data.summary_counts && data.summary_counts.malicious_or_blocked > 0 ? "MALICIOUS_OR_BLOCKED" : data.summary_counts && data.summary_counts.flagged_suspicious > 0 ? "FLAGGED_SUSPICIOUS" : data.summary_counts && data.summary_counts.unverifiable_offline > 0 ? "UNVERIFIABLE_UNKNOWN" : data.summary_counts ? "VERIFIED_CLEAN_WITHIN_SCOPE" : "INSPECTED");
 
     titleEl.textContent = pkgTitle;
     const commitSha = data.commit_sha || (data.safe_anchor && data.safe_anchor.commit_sha) || null;
@@ -333,7 +339,7 @@
 
   rpcRequest("ui/initialize", {
     protocolVersion: PROTOCOL_VERSION,
-    appInfo: { name: "Coldpin Evidence Card", version: "1.6.2" },
+    appInfo: { name: "Coldpin Evidence Card", version: "1.7.0" },
     appCapabilities: {}
   }).then((initRes) => {
     if (initRes && initRes.hostContext) applyHostContext(initRes.hostContext);

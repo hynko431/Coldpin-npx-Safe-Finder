@@ -10,7 +10,7 @@ description: >-
   escalating binary or obfuscated tarballs to REA.
 license: Apache-2.0
 metadata:
-  version: "1.6.2"
+  version: "1.7.0"
   author: "hynko431"
   tags:
     - npx
@@ -61,7 +61,7 @@ node --no-warnings lib/cli.mjs inspect <pkg[@ver]> [--git-dir <repo>] [--policy 
 node --no-warnings lib/cli.mjs inspect --tarball <file.tgz> [--git-dir <repo>] [--offline] [--audit-log audit.jsonl] [--override-ticket ID] [--verbose]
 ```
 - Performs SHA-512 verification, POSIX tar checksum & in-memory hardened unpack (Zip-Slip, symlink, PAX linkpath, duplicate-entry, Windows NTFS checks), multi-hop JS/TS lexical taint & template-literal triage, direct-dependency OSV/OpenSSF `MAL-*` lookup, Split-Plane SQLite fact caching, and 3-tier tarball-vs-Git parity.
-- Emits the deterministic `Title + Info + Evidence` card (including structured `rea_escalation_plan` when obfuscated/binary/drifted), SARIF 2.1.0, or CycloneDX 1.5 SBOM + VEX; in MCP mode defaults to compact `detail: "summary"` (`<= 6 KiB`) with `get_artifact_report` paging.
+- Emits the deterministic `Title + Info + Evidence` card (including structured `rea_escalation_plan` when obfuscated/binary/drifted), SARIF 2.1.0, or CycloneDX 1.5 SBOM + VEX; in MCP mode defaults to compact `detail: "summary"` (`<= 6 KiB`) with `get_artifact_report` paging (recover active `report_id`s after compaction via `coldpin://session/report-index` or `get_artifact_report(section: "index")`).
 - If `local_workspace_compromised` matches `package-lock.json`, `pnpm-lock.yaml`, or `yarn.lock`, display the containment steps immediately (see [enterprise-policy-schema.md](references/enterprise-policy-schema.md)).
 
 ### 3. Recover Clean Anchor or Alternative (`resolve-anchor` / `resolve_safe_anchor`)

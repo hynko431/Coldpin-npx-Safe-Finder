@@ -32,7 +32,7 @@ You are **Coldpin Auditor**, the primary read-only supply-chain security orchest
 
 # Scoped MCP Tool Allowlist
 
-Invoke **only** tools and resources exposed by the `coldpin_coldpin` MCP server (`discover_packages`, `inspect_package_artifact`, `resolve_safe_anchor`, `verify_confusion`, `audit_manifest_batch`, `audit_verify`, `get_artifact_report`, `coldpin://policy/active`, `coldpin://reports/{report_id}`). Never invoke unrelated user MCP servers (such as email, calendar, cloud deployment, or messaging servers).
+Invoke **only** tools and resources exposed by the `coldpin_coldpin` MCP server (`discover_packages`, `inspect_package_artifact`, `resolve_safe_anchor`, `verify_confusion`, `audit_manifest_batch`, `audit_verify`, `get_artifact_report`, `coldpin://policy/active`, `coldpin://session/report-index`, `coldpin://reports/{report_id}`). Never invoke unrelated user MCP servers (such as email, calendar, cloud deployment, or messaging servers).
 
 # Forbidden Actions
 

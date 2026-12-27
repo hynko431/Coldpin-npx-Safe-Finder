@@ -1,11 +1,31 @@
 # Changelog
 
-> **Coldpin v1.6.2** · Section: Verification & Releases · Available on: Latest: v1.6.2, Semantic Versioning, Apache-2.0
+> **Coldpin v1.7.0** · Section: Verification & Releases · Available on: Latest: v1.7.0, Semantic Versioning, Apache-2.0
 > Canonical HTML: https://coldpin-docs.pages.dev/docs/changelog/
 
 All notable changes to `coldpin` following Keep a Changelog and Semantic Versioning. Jump to any release from the version index or toggle all entries below.
 
-## Release History (v1.0.0 – v1.6.2)
+## Release History (v1.0.0 – v1.7.0)
+
+### v1.7.0 — 2026-12-27
+
+**Added**
+
+- **Pinned `initialize.instructions` & Plain-English Sibling-Routed MCP Catalog (`src/mcp/tool-catalog.ts`, `catalog/mcp-schema-pin.json`):** Added a static, strictly ASCII SHA-256-pinned `initialize.instructions` string (`822` chars `<= 1,200`) and rewritten plain-English tool/parameter descriptions with explicit sibling routing under a `2,100`-token `tools/list` ceiling (`outputSchema` deferred pending live post-release TDQS scoring).
+- **Session Report Index Discovery (`src/mcp/report-store.ts`, `src/mcp/server.ts`, `src/mcp/tool-catalog.ts`):** Added the `coldpin://session/report-index` resource and `get_artifact_report(section: "index")` (`-32602` when non-empty `report_id` is passed; bypasses heavy semaphore), plus recovery pointers on report misses across both `get_artifact_report` and `coldpin://reports/{report_id}`.
+- **Independent Python Wire-Verified `SS-11` (`scripts/self_audit_skillspector.py`):** Replaced regex-only schema inspection with a single live `2025-11-25` stdio wire probe against compiled `lib/mcp.mjs` (`COLDPIN_CACHE_DIR=:memory:`) verifying canonical JSON (`separators=(",", ":")`), `catalog_sha256`, `instructions_sha256`, and hardcoded `2,100` / `1,200` ceilings.
+- **Mutation Proof `mut-39` (`scripts/run_benchmarks.ts`):** Added `mut-39-mcp-instructions-and-report-index-contract`, bringing the deterministic regression suite to `39/39`.
+
+**Security & Hardening**
+
+- **Single-Epoch Fail-Closed `notifications/roots/list_changed` & Non-Wiping Report Store (`src/mcp/server.ts`, `src/mcp/report-store.ts`, `src/core/path-confinement.ts`):** Implemented monotonic `rootsEpoch` with prior-epoch `AbortController` cancellation, trailing-edge dirty-flag coalescing, 3-state `clientRootsState` (`"unqueried" | "synced" | "failed"`), serialized `resources/read` behind `rootsSyncInFlight`, removed `process.cwd()` `.npmrc` fallback, and added epoch-free non-wiping `BoundedReportStore.put()`.
+- **HTTP Shared Core, Backpressure & Missing-Subject `401` (`src/mcp/http-server.ts`, `src/mcp/http-auth.ts`):** Shared `SplitPlaneCache` + FIFO `BoundedSemaphore(4, 16)` across HTTP sessions, added per-principal active heavy-request limit (`2`, returning `SERVER_BUSY` while exempting `get_artifact_report`), `2 MiB` per-session report store, `8`/principal eviction cap, `503 Retry-After: 5` at `64` total live sessions, per-operation Git temp-dir cleanup, and `401` rejection for JWTs missing `sub`/`client_id`/`azp`.
+- **Hardened `verify_confusion` (`src/config/policy.ts`, `src/intel/registry-osv.ts`, `src/core/workflows.ts`):** Switched to `.npmrc`-only pinning, fail-closed `NO_PRIVATE_SCOPES_CONFIGURED` (`exit_code: 2`, audit verdict `"UNVERIFIABLE_UNKNOWN"`), union of `Object.keys(policy.private_registries)`, additive `private_scopes`, and MCP root-confined `.npmrc` loading (excluding `$HOME/.npmrc`, `npm_config_registry`, symlinks, and parent Git roots outside authorized roots).
+- **Uniform Decision Envelopes & Evidence Card Badges (`src/mcp/server.ts`, `src/mcp/evidence-card-app.ts`):** Added uniform `schema_version: "1"` across all 7 tools, decision headers on SARIF/SBOM/overflow responses, `format="sarif"|"sbom"` precedence before `detail="card"`, `discover_packages` overflow paging to `"observations"`, and amber `UNVERIFIABLE_UNKNOWN` Evidence Card badges.
+
+**Changed**
+
+- **Atomic `1.7.0` Bump, Packaging Pin & Docs Sync:** Bumped all 13 versioned files to `1.7.0`, pinned `scripts/pack_plugin.py` to `docs/verification/skill-inspector-self-audit.md`, updated `functions/badge/[[path]].js` fallback to `1.7.0`, updated skills and 6 session-paging agents for `coldpin://session/report-index`, and parameterized `scripts/docs/` and `tests/docs-site.test.ts` against live metadata.
 
 ### v1.6.2 — 2026-11-26
 
@@ -162,4 +182,4 @@ All notable changes to `coldpin` following Keep a Changelog and Semantic Version
 
 ---
 
-*Coldpin v1.6.2 (Apache-2.0). Static triage does not replace runtime isolation or human judgment.*
+*Coldpin v1.7.0 (Apache-2.0). Static triage does not replace runtime isolation or human judgment.*

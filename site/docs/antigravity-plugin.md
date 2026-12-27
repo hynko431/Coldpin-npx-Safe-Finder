@@ -1,6 +1,6 @@
 # Antigravity 5-Component Architecture
 
-> **Coldpin v1.6.2** · Section: Plugin & Guardrails · Available on: Antigravity >= v1.5.13, MCP Apps >= v2.34.0
+> **Coldpin v1.7.0** · Section: Plugin & Guardrails · Available on: Antigravity >= v1.5.13, MCP Apps >= v2.34.0
 > Canonical HTML: https://coldpin-docs.pages.dev/docs/antigravity-plugin/
 
 Coldpin conforms strictly to the official Antigravity plugin manifest schema (`https://antigravity.google/schemas/v1/plugin.json`). Scanner rule data lives cleanly in `catalog/` so `rules/` holds strictly pure agent Markdown rules.
@@ -33,7 +33,7 @@ Always exits `0` with strictly `allow`, `deny`, or `force_ask`. Never emits auto
 
 ### Local MCP Server (1 stdio server)
 
-Root `mcp_config.json` launches `node --no-warnings ${PLUGIN_ROOT}/lib/mcp.mjs` with `timeoutSeconds: 300`, `${PLUGIN_DATA}` cache isolation, and all `7` read-only tools marked `eager: true` (`1,643 tokens`).
+Root `mcp_config.json` launches `node --no-warnings ${PLUGIN_ROOT}/lib/mcp.mjs` with `timeoutSeconds: 300`, `${PLUGIN_DATA}` cache isolation, and all `7` read-only tools marked `eager: true` (`1,906 tokens`).
 
 Zero mandatory `variables` keeps public installs active immediately; enterprises can layer [private-registry variables](https://coldpin-docs.pages.dev/docs/configuration/) or [self-hosted HTTP MCP](https://coldpin-docs.pages.dev/docs/enterprise-http/).
 
@@ -85,4 +85,4 @@ Zero mandatory `variables` keeps public installs active immediately; enterprises
 
 ---
 
-*Coldpin v1.6.2 (Apache-2.0). Static triage does not replace runtime isolation or human judgment.*
+*Coldpin v1.7.0 (Apache-2.0). Static triage does not replace runtime isolation or human judgment.*

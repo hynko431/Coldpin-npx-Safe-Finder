@@ -63,11 +63,12 @@ export function canonicalizeAuthorizedRoots(rawRoots: readonly string[]): string
 export function intersectAuthorizedRoots(
   clientRoots: readonly string[],
   operatorRoots: readonly string[],
+  strictClientRoots = false,
 ): string[] {
   const canonOp = canonicalizeAuthorizedRoots(operatorRoots);
   const canonClient = canonicalizeAuthorizedRoots(clientRoots);
   if (canonOp.length === 0) return canonClient;
-  if (canonClient.length === 0) return canonOp;
+  if (canonClient.length === 0) return strictClientRoots ? [] : canonOp;
   const out: string[] = [];
   for (const c of canonClient) {
     if (canonOp.some((op) => isPathWithinRoot(c, op))) {
@@ -273,10 +274,10 @@ export function redactHomePath(rawPath: string): string {
   try {
     const home = homedir();
     if (!home) return rawPath;
-    const normHome = normalizeForCompare(home);
-    const normPath = normalizeForCompare(rawPath);
+    const normHome = normalizeForCompare(home).replace(/[\\/]+/g, "/").replace(/\/+$/, "");
+    const normPath = normalizeForCompare(rawPath).replace(/[\\/]+/g, "/");
     if (normPath === normHome) return "~";
-    if (normPath.startsWith(`${normHome}${sep}`)) {
+    if (normPath.startsWith(`${normHome}/`)) {
       return `~${rawPath.slice(home.length).replace(/\\/g, "/")}`;
     }
   } catch {

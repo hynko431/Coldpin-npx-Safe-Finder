@@ -190,7 +190,7 @@ function renderCodeBlock(id: string, label: string, lang: "sh" | "json" | "yaml"
 </div>`;
 }
 
-function renderSurfaceSelector(): string {
+function renderSurfaceSelector(m: RepoMetrics): string {
   const cards = [
     {
       id: "antigravity",
@@ -202,7 +202,7 @@ function renderSurfaceSelector(): string {
       id: "npm-cli",
       title: "npm & Standalone CLI",
       badge: "Zero Deps",
-      desc: "Run coldpin@1.6.2 on Node.js >= 24 for terminal triage, SARIF 2.1.0, CycloneDX 1.5 SBOM, and CI exit codes.",
+      desc: `Run coldpin@${m.version} on Node.js >= 24 for terminal triage, SARIF 2.1.0, CycloneDX 1.5 SBOM, and CI exit codes.`,
     },
     {
       id: "mcp-hosts",
@@ -513,7 +513,7 @@ ${it.blocks.map((b) => renderBlockHtml(b, docsRoot, m)).join("\n")}
         )
         .join("\n")}\n</div>`;
     case "surface-selector":
-      return renderSurfaceSelector();
+      return renderSurfaceSelector(m);
     case "policy-lab-hook":
       return renderPolicyLabHook(m);
     case "policy-lab-verdict":
@@ -1151,8 +1151,8 @@ export function buildSearchIndex(pages: readonly DocPage[], m: RepoMetrics): str
     { title: "Interactive Policy Lab", href: "/docs/policy-lab/", pillar: "Get Started", pillarId: "get-started", note: "Exact hook engine + MCP App" },
     { title: "5-Component Antigravity Plugin", href: "/docs/antigravity-plugin/", pillar: "Plugin & Guardrails", pillarId: "plugin-guardrails", note: "7 agents, 3 rules, 3 hooks, 3 skills" },
     { title: "PreToolUse Hooks & Guardrails", href: "/docs/hooks/", pillar: "Plugin & Guardrails", pillarId: "plugin-guardrails", note: "Pure ES2020 fail-safe hook contract" },
-    { title: "7 MCP Tools Reference", href: "/docs/mcp-tools/", pillar: "MCP & CLI", pillarId: "mcp-cli", note: "1,628-token schema pin" },
-    { title: "Self-Hosted HTTP & Sidecar", href: "/docs/enterprise-http/", pillar: "MCP & CLI", pillarId: "mcp-cli", note: "v1.6.0 Phase E" },
+    { title: "7 MCP Tools Reference", href: "/docs/mcp-tools/", pillar: "MCP & CLI", pillarId: "mcp-cli", note: `${m.mcpEstimatedTokens.toLocaleString("en-US")}-token schema pin` },
+    { title: "Self-Hosted HTTP & Sidecar", href: "/docs/enterprise-http/", pillar: "MCP & CLI", pillarId: "mcp-cli", note: "HTTP & Sidecar" },
     { title: "Configuration & Private Scopes", href: "/docs/configuration/", pillar: "Enterprise & Security", pillarId: "enterprise-security", note: "COLDPIN_* env vars" },
     { title: "Verification & Checksums", href: "/docs/verification/", pillar: "Verification & Releases", pillarId: "verification-releases", note: "SHA256SUMS & SLSA" },
   ];

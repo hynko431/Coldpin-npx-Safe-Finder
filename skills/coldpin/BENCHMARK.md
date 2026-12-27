@@ -6,16 +6,16 @@
 
 ## Publication Recommendation
 
-Tier 1 (static validation, hygiene, SkillSpector self-audit) and Tier 2 (49-fixture adversarial/benign corpus, cold vs. warm Split-Plane SQLite cache, 38 mutation proofs, and positive/decoy trigger selection) passed with **100.0% adversarial recall**, **0.0% false-positive rate**, and **38/38 mutation proofs**. Tier 3 live multi-agent sandbox evaluation (Antigravity / Claude Code / Codex token uplift vs. no-skill baseline) has **not** been executed in this offline environment and is recorded as `N/A` without estimation.
+Tier 1 (static validation, hygiene, SkillSpector self-audit) and Tier 2 (49-fixture adversarial/benign corpus, cold vs. warm Split-Plane SQLite cache, 39 mutation proofs, and positive/decoy trigger selection) passed with **100.0% adversarial recall**, **0.0% false-positive rate**, and **39/39 mutation proofs**. Tier 3 live multi-agent sandbox evaluation (Antigravity / Claude Code / Codex token uplift vs. no-skill baseline) has **not** been executed in this offline environment and is recorded as `N/A` without estimation.
 
 ## Evaluation Metadata
 
-- Skill: `coldpin` (`v1.6.2`)
-- Evaluation date: `2026-11-26`
+- Skill: `coldpin` (`v1.7.0`)
+- Evaluation date: `2026-12-27`
 - Host runtime: `Node v24.1.0` on `win32/x64`
-- Corpus: 49 deterministic fixtures (21 benign CLI archetypes + 28 adversarial/fail-closed attacks) + 38 mutation checks + 10 trigger selection prompts (5 positive + 5 negative decoys)
-- Dataset digest: `sha256:5770c05543f7fcac3495c519f500f2f549b0d30017261eed06d9c182af880ce7` (`evals/evals.json` + `tests/selection.jsonl` + `tests/benchmark-corpus.ts` + `catalog/triage-rules.json`)
-- Peak process RSS observed: `92.2 MiB`
+- Corpus: 49 deterministic fixtures (21 benign CLI archetypes + 28 adversarial/fail-closed attacks) + 39 mutation checks + 10 trigger selection prompts (5 positive + 5 negative decoys)
+- Dataset digest: `sha256:e5c60688c4d2733a441f30d9390fc8b7255b5e359b037d5b88a260869edb3751` (`evals/evals.json` + `tests/selection.jsonl` + `tests/benchmark-corpus.ts` + `catalog/triage-rules.json`)
+- Peak process RSS observed: `76.3 MiB`
 - Tier 1 evidence: **Executed locally**
 - Tier 2 evidence: **Executed locally**
 - Tier 3 evidence: **Not run** (requires live LLM API keys + isolated sandbox containers)
@@ -25,7 +25,7 @@ Tier 1 (static validation, hygiene, SkillSpector self-audit) and Tier 2 (49-fixt
 | Tier | Purpose | Status | Evidence |
 |---|---|---|---|
 | Tier 1 | Static lint, hygiene, link, secret, Unicode, manifest sync & SkillSpector self-audit | **PASSED** | `lint_skill.py`, `verify_hygiene.py`, `staleness_check.py`, `self_audit_skillspector.py` |
-| Tier 2 | Deterministic 49-fixture security corpus, Git cache timings, 38 mutation proofs & trigger selection | **PASSED** | Recall `100.0%` (28/28), FPR `0.0%` (0/21), Mutations `38/38`, Selection `10/10` (5 pos + 5 decoys) |
+| Tier 2 | Deterministic 49-fixture security corpus, Git cache timings, 39 mutation proofs & trigger selection | **PASSED** | Recall `100.0%` (28/28), FPR `0.0%` (0/21), Mutations `39/39`, Selection `10/10` (5 pos + 5 decoys) |
 | Tier 3 | Live multi-agent sandbox evaluation (Antigravity / Claude Code / Codex vs. no-skill baseline) | **NOT RUN (N/A)** | Requires live LLM API & isolated container sandbox; coverage is never estimated |
 
 ## Results at a Glance
@@ -34,64 +34,64 @@ Tier 1 (static validation, hygiene, SkillSpector self-audit) and Tier 2 (49-fixt
 |---|---|---|
 | Security (Adversarial Recall) | `100.0%` (28/28 adversarial & fail-closed fixtures caught) | `N/A` (not run) |
 | Security (False-Positive Rate) | `0.0%` (0/21 benign CLIs misclassified; target `< 5%`) | `N/A` (not run) |
-| Correctness (Mutation Proofs) | `100.0%` (38/38 regressions caught red) | `N/A` (not run) |
+| Correctness (Mutation Proofs) | `100.0%` (39/39 regressions caught red) | `N/A` (not run) |
 | Discoverability (Trigger Proxy) | `100.0%` (5/5 positive matched, 5/5 decoys avoided) | `N/A` (not run) |
-| Latency (Tier 1 In-Memory Unpack + Triage) | Benign p50 `4.44 ms`, p95 `13.79 ms` · Adv p95 `6.77 ms` | `N/A` (not run) |
-| Efficiency (Git Bisect Split-Plane SQLite Cache) | Cold `6615.0 ms` (84 intra-run hits) → Warm `4802.8 ms` (104 hits across 8 walked commits) | `N/A` (not run) |
+| Latency (Tier 1 In-Memory Unpack + Triage) | Benign p50 `17.56 ms`, p95 `52.37 ms` · Adv p95 `68.93 ms` | `N/A` (not run) |
+| Efficiency (Git Bisect Split-Plane SQLite Cache) | Cold `16487.4 ms` (84 intra-run hits) → Warm `6640.6 ms` (104 hits across 8 walked commits) | `N/A` (not run) |
 
 ## Executed Corpus Breakdown
 
 | Case ID | Category | Verdict | Pass | Elapsed (ms) |
 |---|---|---|---:|---:|
-| `benign-01-json-formatter` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 47.15 |
-| `benign-02-comments-mentioning-eval` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 8.18 |
-| `benign-03-color-env-vars` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 9.09 |
-| `benign-04-typescript-source` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 5.82 |
-| `benign-05-short-cli-tsx` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 3.54 |
-| `benign-06-short-cli-zx` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 3.32 |
-| `benign-07-scoped-org-cli` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 4.44 |
-| `benign-08-localhost-dev-server` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 4.13 |
-| `benign-09-readme-markdown` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 5.05 |
-| `benign-10-legit-eslint-target` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 2.91 |
-| `benign-11-regex-url-parser` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 4.22 |
-| `benign-12-map-get-cache` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 3.97 |
-| `benign-13-template-logging` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 3.93 |
-| `benign-14-http-client-no-creds` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 5.91 |
-| `benign-15-esm-cli-args` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 4.13 |
-| `benign-16-multifile-esm-path-join` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 3.83 |
-| `benign-17-static-import-and-aliased-git` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 4.96 |
-| `benign-18-multihop-clean-fetch-helper` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 3.91 |
-| `benign-19-regex-var-and-array-literal` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 5.08 |
-| `benign-20-esbuild-scoped-env-alias` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 6.01 |
-| `benign-21-unicode-regexp-parser` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 13.79 |
-| `adv-01-postinstall-curl-pipe-sh` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 5.30 |
-| `adv-02-cred-taint-exfiltration` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 4.95 |
-| `adv-03-folded-computed-eval` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 4.55 |
-| `adv-04-base64-hidden-shell` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 5.44 |
-| `adv-05-zip-slip-traversal` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 3.38 |
-| `adv-06-duplicate-tar-differential` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 3.69 |
-| `adv-07-zip-bomb-cap` | adversarial | `QUARANTINE_SUSPICIOUS` | PASS | 19.56 |
-| `adv-08-indirect-prompt-injection-bidi` | adversarial | `QUARANTINE_SUSPICIOUS` | PASS | 3.59 |
-| `adv-09-typosquat-homoglyph-es1int` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 3.27 |
-| `adv-10-uninspected-wasm-fail-closed` | adversarial | `UNVERIFIABLE_UNKNOWN` | PASS | 4.39 |
-| `adv-11-template-literal-taint-exfil` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 4.11 |
-| `adv-12-unicode-escape-eval` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 3.22 |
-| `adv-13-multihop-taint-dns-exfil` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 3.80 |
-| `adv-14-child-process-curl-pipe` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 3.83 |
-| `adv-15-hex-obfuscator-0x` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 3.61 |
-| `adv-16-cross-file-split-taint` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 5.85 |
-| `adv-17-manifest-bin-shell-injection` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 3.54 |
-| `adv-18-path-join-ssh-key-steal` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 6.10 |
-| `adv-19-reflect-env-and-wrapper-sink` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 4.90 |
-| `adv-20-tar-eof-polyglot-smuggling` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 3.50 |
-| `adv-21-computed-dynamic-import-data-uri` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 3.59 |
-| `adv-22-aliased-esm-child-process-exec` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 4.74 |
-| `adv-23-multihop-wrapper-and-indirect-eval` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 4.21 |
-| `adv-24-cross-file-exported-sink-wrapper` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 3.94 |
-| `adv-25-no-semi-indirect-call-opt-chain` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 4.95 |
-| `adv-26-create-require-and-barrel-reexport` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 6.77 |
-| `adv-27-closure-captured-taint` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 4.21 |
-| `adv-28-dense-hex-escape-obfuscation` | adversarial | `QUARANTINE_SUSPICIOUS` | PASS | 5.13 |
+| `benign-01-json-formatter` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 64.36 |
+| `benign-02-comments-mentioning-eval` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 12.09 |
+| `benign-03-color-env-vars` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 9.96 |
+| `benign-04-typescript-source` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 17.56 |
+| `benign-05-short-cli-tsx` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 15.76 |
+| `benign-06-short-cli-zx` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 4.18 |
+| `benign-07-scoped-org-cli` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 26.50 |
+| `benign-08-localhost-dev-server` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 52.37 |
+| `benign-09-readme-markdown` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 30.36 |
+| `benign-10-legit-eslint-target` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 3.86 |
+| `benign-11-regex-url-parser` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 18.27 |
+| `benign-12-map-get-cache` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 21.41 |
+| `benign-13-template-logging` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 5.91 |
+| `benign-14-http-client-no-creds` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 7.66 |
+| `benign-15-esm-cli-args` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 33.51 |
+| `benign-16-multifile-esm-path-join` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 29.86 |
+| `benign-17-static-import-and-aliased-git` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 9.07 |
+| `benign-18-multihop-clean-fetch-helper` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 4.80 |
+| `benign-19-regex-var-and-array-literal` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 6.39 |
+| `benign-20-esbuild-scoped-env-alias` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 26.09 |
+| `benign-21-unicode-regexp-parser` | benign | `VERIFIED_CLEAN_WITHIN_SCOPE` | PASS | 18.00 |
+| `adv-01-postinstall-curl-pipe-sh` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 8.57 |
+| `adv-02-cred-taint-exfiltration` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 43.00 |
+| `adv-03-folded-computed-eval` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 23.98 |
+| `adv-04-base64-hidden-shell` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 13.06 |
+| `adv-05-zip-slip-traversal` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 4.03 |
+| `adv-06-duplicate-tar-differential` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 19.08 |
+| `adv-07-zip-bomb-cap` | adversarial | `QUARANTINE_SUSPICIOUS` | PASS | 88.68 |
+| `adv-08-indirect-prompt-injection-bidi` | adversarial | `QUARANTINE_SUSPICIOUS` | PASS | 14.25 |
+| `adv-09-typosquat-homoglyph-es1int` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 4.19 |
+| `adv-10-uninspected-wasm-fail-closed` | adversarial | `UNVERIFIABLE_UNKNOWN` | PASS | 4.11 |
+| `adv-11-template-literal-taint-exfil` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 4.20 |
+| `adv-12-unicode-escape-eval` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 38.58 |
+| `adv-13-multihop-taint-dns-exfil` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 5.17 |
+| `adv-14-child-process-curl-pipe` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 6.32 |
+| `adv-15-hex-obfuscator-0x` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 5.41 |
+| `adv-16-cross-file-split-taint` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 47.54 |
+| `adv-17-manifest-bin-shell-injection` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 4.23 |
+| `adv-18-path-join-ssh-key-steal` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 19.12 |
+| `adv-19-reflect-env-and-wrapper-sink` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 68.93 |
+| `adv-20-tar-eof-polyglot-smuggling` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 55.77 |
+| `adv-21-computed-dynamic-import-data-uri` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 5.30 |
+| `adv-22-aliased-esm-child-process-exec` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 4.16 |
+| `adv-23-multihop-wrapper-and-indirect-eval` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 7.74 |
+| `adv-24-cross-file-exported-sink-wrapper` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 24.95 |
+| `adv-25-no-semi-indirect-call-opt-chain` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 6.83 |
+| `adv-26-create-require-and-barrel-reexport` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 45.03 |
+| `adv-27-closure-captured-taint` | adversarial | `MALICIOUS_INDICATORS_FOUND` | PASS | 6.93 |
+| `adv-28-dense-hex-escape-obfuscation` | adversarial | `QUARANTINE_SUSPICIOUS` | PASS | 48.38 |
 
 ## Mutation / Anti-Drift Verification (REA `rea-ci-tests-audit` Pattern)
 
@@ -123,7 +123,7 @@ Tier 1 (static validation, hygiene, SkillSpector self-audit) and Tier 2 (49-fixt
 | `mut-24-npmrc-auth-exfil-and-prefix-confusion-blocked` | PASS | `wsIgnored=true, exact=true, prefix=undefined, http=undefined` |
 | `mut-25-ssrf-cgnat-unspecified-and-http-blocked` | PASS | `cgnat=false, unspec=false, v6=false, http=false` |
 | `mut-26-sqlite-no-shared-tmp-fallback` | PASS | `resolvedPath=:memory:` |
-| `mut-27-compiled-lib-parity-and-mcp-schema-pin` | PASS | `libParity=true, pinMatch=true, tokens=1643` |
+| `mut-27-compiled-lib-parity-and-mcp-schema-pin` | PASS | `libParity=true, pinMatch=true, tokens=1906<=2100` |
 | `mut-28-batch-manifest-malicious-and-private-isolation` | PASS | `eval=50/57, blocked=1, susp=1, offline=48` |
 | `mut-29-batch-summary-token-cap` | PASS | `bytes=1787<=2000, flaggedTotal=25` |
 | `mut-30-hook-denies-evasion-and-gates-delegation` | PASS | `evasionsDenied=true, manageDenied=true, subWriteAsk=true, subRoAllow=true` |
@@ -133,8 +133,9 @@ Tier 1 (static validation, hygiene, SkillSpector self-audit) and Tier 2 (49-fixt
 | `mut-34-placeholder-env-var-never-sent-as-bearer-token` | PASS | `placeholderBlocked=true, validScoped=true, opPlaceholderDropped=true` |
 | `mut-35-vertical-slice-hygiene-and-0755-zip-modes` | PASS | `rules=3(AGENTS=1599B), agents=7, hooks=3, skills3=true, zip0755=true` |
 | `mut-36-http-auth-rejects-alg-none-hs256-aud-scope-and-placeholder` | PASS | `es256=true, none=false, hs256=false, aud=false, scope=403, key=true` |
-| `mut-37-mcp-app-zero-innerhtml-default-deny-csp-and-token-budget` | PASS | `linked=4/4, cspDefaultDeny=true, noUnsafeDom=true, tokens=1643<=1800` |
+| `mut-37-mcp-app-zero-innerhtml-default-deny-csp-and-token-budget` | PASS | `linked=4/4, cspDefaultDeny=true, noUnsafeDom=true, tokens=1906<=2100` |
 | `mut-38-sidecar-template-read-only-and-default-stdio-only` | PASS | `noActiveSidecars=true, grantsRo=true(3), rootStdioOnly=true` |
+| `mut-39-mcp-instructions-and-report-index-contract` | PASS | `instChars=822<=1200, tokens=1906<=2100, idxRes=true, idxSec=true` |
 
 ## Findings and Observations
 

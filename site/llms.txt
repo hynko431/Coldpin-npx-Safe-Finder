@@ -1,4 +1,4 @@
-# Coldpin Documentation (v1.6.2)
+# Coldpin Documentation (v1.7.0)
 
 > Inspect npx packages cold in memory, verify tarball-to-source parity, and pin verified clean releases with zero execution.
 
@@ -24,7 +24,7 @@
 
 ## MCP & CLI
 
-- [7 MCP Tools, Resources & Prompts](https://coldpin-docs.pages.dev/docs/mcp-tools.md): Complete live-synced reference for Coldpin's 7 read-only MCP tools, 2 resources, 1 resource template, 2 prompts, and SHA-256 rug-pull schema pin.
+- [7 MCP Tools, Resources & Prompts](https://coldpin-docs.pages.dev/docs/mcp-tools.md): Complete live-synced reference for Coldpin's 7 read-only MCP tools, 3 resources (including coldpin://session/report-index), 1 resource template, 2 prompts, initialize.instructions (822 chars), and SHA-256 rug-pull schema pin.
 - [CLI Reference & Exit Codes](https://coldpin-docs.pages.dev/docs/cli-reference.md): Complete command, flag, output format, and exit-code reference for Coldpin's zero-dependency Node.js 24 CLI.
 - [Self-Hosted HTTP MCP, MCP App & Weekly Sidecar (v1.6+)](https://coldpin-docs.pages.dev/docs/enterprise-http.md): Complete Phase E (v1.6.0) guide: opt-in coldpin-mcp-http Streamable HTTP adapter with OAuth 2.1 CIMD/JWKS, SEP-1865 inline MCP App, and disabled-by-default weekly audit sidecar.
 
@@ -36,6 +36,6 @@
 
 ## Verification & Releases
 
-- [Verification, Benchmarks & Provenance](https://coldpin-docs.pages.dev/docs/verification.md): Live-synced Coldpin verification gates: 49-fixture corpus (100% recall, 0% FPR), 38/38 mutation proofs, SkillSpector SS-03..SS-18, MCP schema pin, and v1.6.2 release provenance.
-- [Changelog](https://coldpin-docs.pages.dev/docs/changelog.md): Complete release history of Coldpin from v1.0.0 through v1.6.2, synced directly from CHANGELOG.md.
+- [Verification, Benchmarks & Provenance](https://coldpin-docs.pages.dev/docs/verification.md): Live-synced Coldpin verification gates: 49-fixture corpus (100% recall, 0% FPR), 39/39 mutation proofs, SkillSpector SS-03..SS-18, MCP schema pin, and v1.7.0 release provenance.
+- [Changelog](https://coldpin-docs.pages.dev/docs/changelog.md): Complete release history of Coldpin from v1.0.0 through v1.7.0, synced directly from CHANGELOG.md.
 - [FAQ & Epistemic Limits](https://coldpin-docs.pages.dev/docs/faq.md): Honest answers about what static tarball triage can and cannot prove, stock npx transitive caveats, REA escalation, and alternatives.
