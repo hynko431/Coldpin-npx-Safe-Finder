@@ -222,11 +222,15 @@ describe("Live-Network E2E: Real Compiled CLI & Spawned Stdio MCP Against regist
     }
   });
 
-  it("audits this repository's real package.json cleanly via lib/cli.mjs verify-confusion and audit-batch", async () => {
+  it("audits this repository's real package.json fail-closed via verify-confusion and cleanly via audit-batch", async () => {
     const conf = await runCompiledCli(["verify-confusion", "./package.json", "--json"]);
-    assert.equal(conf.code, 0, `verify-confusion failed: ${conf.stderr}`);
-    const confJson = JSON.parse(conf.stdout) as { passed: boolean };
-    assert.equal(confJson.passed, true);
+    assert.equal(conf.code, 2, `verify-confusion should fail closed (exit 2) when no private scopes are configured, got ${conf.code}: ${conf.stderr}`);
+    const confJson = JSON.parse(conf.stdout) as { passed: boolean; unknowns: string[] };
+    assert.equal(confJson.passed, false);
+    assert.ok(
+      confJson.unknowns.some((u) => u.startsWith("NO_PRIVATE_SCOPES_CONFIGURED")),
+      `Expected NO_PRIVATE_SCOPES_CONFIGURED in unknowns, got ${JSON.stringify(confJson.unknowns)}`,
+    );
 
     const batch = await runCompiledCli(["audit-batch", "./package.json", "--json"]);
     assert.equal(batch.code, 0, `audit-batch failed: ${batch.stderr}`);
